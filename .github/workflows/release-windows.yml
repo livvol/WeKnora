@@ -192,7 +192,10 @@ jobs:
           LDFLAGS="$(./scripts/get_version.sh ldflags) -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn' -X 'main.updateRepo=${{ github.repository }}'"
           export CGO_CFLAGS="-I${SQLITE3H_DIR} -Wno-deprecated-declarations"
           cd cmd/desktop
-          wails build -clean -nsis -tags "desktop,sqlite_fts5" -ldflags="${LDFLAGS}" -o "WeKnora Lite"
+          # 不要用 -o：wails 的 -o 会原样覆盖输出文件名（不补 .exe），导致产物叫
+          # "WeKnora Lite"（无扩展名）；去掉 -o 则用 wails.json 的 outputfilename
+          # 并在 Windows 上自动补 .exe -> "WeKnora Lite.exe"。
+          wails build -clean -nsis -tags "desktop,sqlite_fts5" -ldflags="${LDFLAGS}"
           ls -l build/bin
           # go 链接器对不存在的 -X 符号是静默忽略的，所以直接确认 fork 名进了二进制；
           # 否则"检查更新"会退回上游仓库，永远查不到资产。
