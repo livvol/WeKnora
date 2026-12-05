@@ -166,6 +166,20 @@ jobs:
       # wails.json 的 build:tags 是 desktop；这里显式补上，无论 CLI 是覆盖
       # 还是合并 wails.json 的 tags，最终都带上 desktop + sqlite_fts5。
       # -nsis 额外产出按用户安装的安装器（project.nsi 已补 web/config/migrations/.env）。
+      # sqlite-vec 的 cgo 以 -DSQLITE_CORE 编译并 #include "sqlite3.h"，但仓库不自带
+      # 该头文件；mattn/go-sqlite3 捆绑的 sqlite3-binding.h 就是同一份合并头文件，
+      # 拷一份成 sqlite3.h 并加 -I 即可（上游 Linux CI 靠系统 libsqlite3-dev）。
+      - name: Provide sqlite3.h for sqlite-vec cgo
+        run: |
+          set -euo pipefail
+          go mod download github.com/mattn/go-sqlite3
+          MATTN_DIR="$(cygpath -m "$(go list -m -f '{{.Dir}}' github.com/mattn/go-sqlite3)")"
+          INCDIR="$(cygpath -m "$RUNNER_TEMP")/sqlite3h"
+          mkdir -p "$INCDIR"
+          cp "$MATTN_DIR/sqlite3-binding.h" "$INCDIR/sqlite3.h"
+          echo "SQLITE3H_DIR=$INCDIR" >> "$GITHUB_ENV"
+          echo "provided sqlite3.h at $INCDIR"
+
       - name: Build desktop app and NSIS installer
         run: |
           set -euo pipefail
@@ -176,7 +190,7 @@ jobs:
           grep -q "\"productVersion\": \"${VERSION}\"" cmd/desktop/wails.json
           # main.updateRepo：fork 的"检查更新"必须查自己的 release，否则永远查不到资产。
           LDFLAGS="$(./scripts/get_version.sh ldflags) -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn' -X 'main.updateRepo=${{ github.repository }}'"
-          export CGO_CFLAGS="-Wno-deprecated-declarations"
+          export CGO_CFLAGS="-I${SQLITE3H_DIR} -Wno-deprecated-declarations"
           cd cmd/desktop
           wails build -clean -nsis -tags "desktop,sqlite_fts5" -ldflags="${LDFLAGS}" -o "WeKnora Lite"
           ls -l build/bin
@@ -313,11 +327,22 @@ jobs:
           cp -r frontend/dist web
           test -f web/index.html
 
+      - name: Provide sqlite3.h for sqlite-vec cgo
+        run: |
+          set -euo pipefail
+          go mod download github.com/mattn/go-sqlite3
+          MATTN_DIR="$(cygpath -m "$(go list -m -f '{{.Dir}}' github.com/mattn/go-sqlite3)")"
+          INCDIR="$(cygpath -m "$RUNNER_TEMP")/sqlite3h"
+          mkdir -p "$INCDIR"
+          cp "$MATTN_DIR/sqlite3-binding.h" "$INCDIR/sqlite3.h"
+          echo "SQLITE3H_DIR=$INCDIR" >> "$GITHUB_ENV"
+          echo "provided sqlite3.h at $INCDIR"
+
       - name: Build WeKnora-lite.exe
         run: |
           eval "$(./scripts/get_version.sh env)"
           LDFLAGS="$(./scripts/get_version.sh ldflags) -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn'"
-          export CGO_CFLAGS="-Wno-deprecated-declarations"
+          export CGO_CFLAGS="-I${SQLITE3H_DIR} -Wno-deprecated-declarations"
           go build -tags "sqlite_fts5" -ldflags="${LDFLAGS}" -o WeKnora-lite.exe ./cmd/server
           ls -lh WeKnora-lite.exe
 
