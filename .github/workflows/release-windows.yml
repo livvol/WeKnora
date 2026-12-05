@@ -1,0 +1,499 @@
+name: Release Windows builds
+
+# 手动发版入口（见仓库根 HANDOFF.md）：
+#   1) git tag win-v0.9.1 && git push origin win-v0.9.1
+#   2) 或 Actions → Release Windows builds → Run workflow，填同一个 tag 重跑覆盖
+#
+# 产出 4 个资产：桌面便携包 + Web CLI 包，各带一份 sha256。
+# 前置条件：仓库 Settings → Actions → General → Workflow permissions 设为
+# "Read and write permissions"，否则 release 步骤会 403。
+#
+# 与上游 .github/workflows/release-lite.yml 的关键差异：
+#   - 上游 Windows 只产 NSIS 安装包，而官方模板不装 web/、config/、.env、
+#     migrations/sqlite/，装完是白窗口；这里改成"解压即用"的便携目录并把这些
+#     运行资源一并打进去（见 internal/router/static.go、cmd/desktop/desktop_env.go）。
+
+on:
+  push:
+    tags: ["win-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag（如 win-v0.9.1）"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+# 同一个 tag 的发版串行执行：tag push 与手动重跑落在同一个 group 里，
+# 避免两个 job 同时改同一个 release 的资产。
+concurrency:
+  group: release-windows-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.26"
+  NODE_VERSION: "24"
+  # 与 go.mod 里的 github.com/wailsapp/wails/v2 版本保持一致，避免 CLI 与库不匹配。
+  WAILS_VERSION: "v2.12.0"
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  # ── 解析 tag / 版本号，供后面各 job 共用 ──
+  meta:
+    name: Resolve tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Resolve tag and version
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          # 去掉粘贴时可能带上的空白（包括 CRLF）
+          TAG="$(printf '%s' "${TAG}" | tr -d '[:space:]')"
+          case "${TAG}" in
+            win-v*) ;;
+            *)
+              echo "::error::tag must look like win-v0.9.1, got '${TAG}'"
+              exit 1
+              ;;
+          esac
+          VERSION="${TAG#win-v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "Resolved ${TAG} -> ${VERSION}"
+
+  # ── 桌面 App：便携包（exe + 运行所需资源）──
+  desktop:
+    name: Desktop portable (windows/amd64)
+    needs: meta
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "1"
+      EDITION: lite
+      # Milvus 与 Qdrant 的 gRPC 生成代码注册了同名 common.proto，同进程会冲突；
+      # 官方做法见 https://protobuf.dev/reference/go/faq#namespace-conflict
+      GOLANG_PROTOBUF_REGISTRATION_CONFLICT: warn
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # go.mod 里有 duckdb-go-bindings/lib/windows-amd64 等 CGO 依赖，必须在
+      # Windows 上原生编译（不能从 Linux 交叉编译）。镜像一般自带 msys2 gcc，
+      # 万一没有就补装 mingw，免得构建在 cgo 阶段才发现缺工具链。
+      - name: Ensure CGO toolchain (gcc)
+        run: |
+          if ! command -v gcc >/dev/null 2>&1; then
+            echo "gcc not found, installing mingw via choco"
+            choco install mingw -y --no-progress
+            echo "C:/ProgramData/mingw64/mingw64/bin" >> "${GITHUB_PATH}"
+            export PATH="/c/ProgramData/mingw64/mingw64/bin:${PATH}"
+          fi
+          gcc --version | head -1
+
+      # 版本号来自仓库根 VERSION 文件（不是 tag），发版前必须对得上，
+      # 否则 exe 里的版本号和 Release 标题会不一致。
+      - name: Check VERSION matches tag
+        run: |
+          file_version="$(tr -d '\r\n' < VERSION)"
+          if [ "${file_version}" != "${{ needs.meta.outputs.version }}" ]; then
+            echo "::error::VERSION file is '${file_version}' but tag expects '${{ needs.meta.outputs.version }}' — update VERSION before releasing."
+            exit 1
+          fi
+          echo "VERSION=${file_version}"
+
+      # 桌面版的后端从 ./web 提供 SPA（internal/router/static.go），
+      # 缺 web/index.html 时前端不注册 —— 就是"装了但白窗口"。
+      - name: Build frontend into web/
+        run: |
+          (cd frontend && npm ci --no-audit --no-fund && npm run build)
+          rm -rf web
+          cp -r frontend/dist web
+          test -f web/index.html
+          echo "web/ files: $(find web -type f | wc -l)"
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}
+          echo "$(go env GOPATH)/bin" >> "${GITHUB_PATH}"
+          export PATH="$(go env GOPATH)/bin:${PATH}"
+          wails version
+
+      # wails.json 的 build:tags 是 desktop；这里显式补上，无论 CLI 是覆盖
+      # 还是合并 wails.json 的 tags，最终都带上 desktop + sqlite_fts5。
+      - name: Build desktop app
+        run: |
+          eval "$(./scripts/get_version.sh env)"
+          LDFLAGS="$(./scripts/get_version.sh ldflags) -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn'"
+          export CGO_CFLAGS="-Wno-deprecated-declarations"
+          cd cmd/desktop
+          wails build -clean -tags "desktop,sqlite_fts5" -ldflags="${LDFLAGS}" -o "WeKnora Lite"
+          ls -l build/bin
+
+      # 组装"解压即用"的便携目录。desktopConfigRoot() 以 exe 同目录（或祖先目录）
+      # 下的 config/config.yaml 定位运行根，然后 chdir 过去，所以 web/、config/、
+      # .env、migrations/sqlite/ 必须和 exe 放在一起。
+      - name: Assemble portable package
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.meta.outputs.tag }}"
+          VER="${{ needs.meta.outputs.version }}"
+          NAME="WeKnora-Lite-Desktop_${VER}_windows_amd64"
+          rm -rf pkg
+          mkdir -p "pkg/${NAME}/migrations/sqlite"
+
+          cp "cmd/desktop/build/bin/WeKnora Lite.exe" "pkg/${NAME}/"
+          cp -r web "pkg/${NAME}/web"
+          cp -r config "pkg/${NAME}/config"
+          cp -r migrations/sqlite/. "pkg/${NAME}/migrations/sqlite/"
+          cp .env.lite.example "pkg/${NAME}/.env"
+          cp docs/LITE.md "pkg/${NAME}/README.md"
+          cp LICENSE THIRD_PARTY_NOTICES.md "pkg/${NAME}/"
+
+          # 打包装前的硬检查：这四项缺任何一个都会导致"能装不能开"。
+          for f in "WeKnora Lite.exe" "web/index.html" "config/config.yaml" \
+                   "migrations/sqlite/000000_init.up.sql" ".env"; do
+            if [ ! -e "pkg/${NAME}/${f}" ]; then
+              echo "::error::missing ${f} in portable package"
+              exit 1
+            fi
+          done
+
+          if command -v 7z >/dev/null 2>&1; then
+            (cd pkg && 7z a -tzip "../${NAME}.zip" "${NAME}" > /dev/null)
+          else
+            powershell -NoProfile -Command "Compress-Archive -Path 'pkg/${NAME}' -DestinationPath '${NAME}.zip' -Force"
+          fi
+
+          sha256sum "${NAME}.zip" > "${NAME}.zip.sha256"
+          ls -lh "${NAME}.zip" "${NAME}.zip.sha256"
+          echo "packaged ${NAME} from tag ${TAG}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows
+          path: |
+            WeKnora-Lite-Desktop_*.zip
+            WeKnora-Lite-Desktop_*.zip.sha256
+          if-no-files-found: error
+          retention-days: 3
+
+  # ── Web CLI：单二进制 WeKnora-lite.exe（浏览器访问，非桌面窗口）──
+  cli:
+    name: Web CLI (windows/amd64)
+    needs: meta
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "1"
+      EDITION: lite
+      GOLANG_PROTOBUF_REGISTRATION_CONFLICT: warn
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Ensure CGO toolchain (gcc)
+        run: |
+          if ! command -v gcc >/dev/null 2>&1; then
+            echo "gcc not found, installing mingw via choco"
+            choco install mingw -y --no-progress
+            echo "C:/ProgramData/mingw64/mingw64/bin" >> "${GITHUB_PATH}"
+            export PATH="/c/ProgramData/mingw64/mingw64/bin:${PATH}"
+          fi
+          gcc --version | head -1
+
+      - name: Check VERSION matches tag
+        run: |
+          file_version="$(tr -d '\r\n' < VERSION)"
+          if [ "${file_version}" != "${{ needs.meta.outputs.version }}" ]; then
+            echo "::error::VERSION file is '${file_version}' but tag expects '${{ needs.meta.outputs.version }}' — update VERSION before releasing."
+            exit 1
+          fi
+          echo "VERSION=${file_version}"
+
+      - name: Build frontend into web/
+        run: |
+          (cd frontend && npm ci --no-audit --no-fund && npm run build)
+          rm -rf web
+          cp -r frontend/dist web
+          test -f web/index.html
+
+      - name: Build WeKnora-lite.exe
+        run: |
+          eval "$(./scripts/get_version.sh env)"
+          LDFLAGS="$(./scripts/get_version.sh ldflags) -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn'"
+          export CGO_CFLAGS="-Wno-deprecated-declarations"
+          go build -tags "sqlite_fts5" -ldflags="${LDFLAGS}" -o WeKnora-lite.exe ./cmd/server
+          ls -lh WeKnora-lite.exe
+
+      # CLI 版按 LITE.md 的约定自动读取程序目录下的 .env.lite，
+      # 所以这里直接放一份可用配置（内容同 .env.lite.example）。
+      - name: Assemble portable package
+        run: |
+          set -euo pipefail
+          VER="${{ needs.meta.outputs.version }}"
+          NAME="WeKnora-lite_${VER}_windows_amd64"
+          rm -rf pkg
+          mkdir -p "pkg/${NAME}/migrations/sqlite"
+
+          cp WeKnora-lite.exe "pkg/${NAME}/"
+          cp -r web "pkg/${NAME}/web"
+          cp -r config "pkg/${NAME}/config"
+          cp -r migrations/sqlite/. "pkg/${NAME}/migrations/sqlite/"
+          cp .env.lite.example "pkg/${NAME}/.env.lite"
+          cp docs/LITE.md "pkg/${NAME}/README.md"
+          cp LICENSE THIRD_PARTY_NOTICES.md "pkg/${NAME}/"
+
+          for f in "WeKnora-lite.exe" "web/index.html" "config/config.yaml" \
+                   "migrations/sqlite/000000_init.up.sql" ".env.lite"; do
+            if [ ! -e "pkg/${NAME}/${f}" ]; then
+              echo "::error::missing ${f} in portable package"
+              exit 1
+            fi
+          done
+
+          if command -v 7z >/dev/null 2>&1; then
+            (cd pkg && 7z a -tzip "../${NAME}.zip" "${NAME}" > /dev/null)
+          else
+            powershell -NoProfile -Command "Compress-Archive -Path 'pkg/${NAME}' -DestinationPath '${NAME}.zip' -Force"
+          fi
+
+          sha256sum "${NAME}.zip" > "${NAME}.zip.sha256"
+          ls -lh "${NAME}.zip" "${NAME}.zip.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-windows
+          path: |
+            WeKnora-lite_*.zip
+            WeKnora-lite_*.zip.sha256
+          if-no-files-found: error
+          retention-days: 3
+
+  # ── 发布：4 个资产（2 个 zip + 2 个 sha256）──
+  release:
+    name: Publish release
+    needs: [meta, desktop, cli]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # 仅用于 git ls-remote 判断 tag 是否已存在
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "*-windows"
+          merge-multiple: true
+          path: dist
+
+      # 用户真正下载到的是 zip：这里直接开包核对关键运行资源确实在里面，
+      # 而不是只信任构建机上的暂存目录（点开头的 .env 被漏掉是最常见的事故）。
+      - name: Verify package contents
+        run: |
+          set -euo pipefail
+          ls -l dist
+          count="$(find dist -maxdepth 1 -type f | wc -l)"
+          if [ "${count}" -ne 4 ]; then
+            echo "::error::expected 4 assets (2 zips + 2 sha256), got ${count}"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import glob
+          import hashlib
+          import os
+          import sys
+          import zipfile
+
+          REQUIRED = {
+              "WeKnora-Lite-Desktop_": [
+                  "WeKnora Lite.exe",
+                  "web/index.html",
+                  "config/config.yaml",
+                  "config/prompt_templates",
+                  "migrations/sqlite/000000_init.up.sql",
+                  ".env",
+                  "README.md",
+                  "LICENSE",
+                  "THIRD_PARTY_NOTICES.md",
+              ],
+              "WeKnora-lite_": [
+                  "WeKnora-lite.exe",
+                  "web/index.html",
+                  "config/config.yaml",
+                  "migrations/sqlite/000000_init.up.sql",
+                  ".env.lite",
+                  "README.md",
+                  "LICENSE",
+                  "THIRD_PARTY_NOTICES.md",
+              ],
+          }
+
+          zips = sorted(glob.glob("dist/*.zip"))
+          if len(zips) != 2:
+              sys.exit("expected 2 zips, found %d: %s" % (len(zips), zips))
+
+          failures = []
+          for path in zips:
+              names = [n.replace("\\", "/") for n in zipfile.ZipFile(path).namelist()]
+              top = names[0].split("/")[0] if names else ""
+              rel = {n[len(top) + 1:] for n in names if n.startswith(top + "/")}
+              prefix = next((p for p in REQUIRED if top.startswith(p)), None)
+              if prefix is None:
+                  failures.append("%s: unknown package naming %r" % (path, top))
+                  continue
+              print("%s: %d entries under %s" % (path, len(rel), top))
+              for entry in REQUIRED[prefix]:
+                  if not any(r == entry or r.startswith(entry + "/") for r in rel):
+                      failures.append("%s: missing %s" % (path, entry))
+
+              web_files = [r for r in rel if r.startswith("web/") and not r.endswith("/")]
+              if len(web_files) < 5:
+                  failures.append("%s: only %d files under web/" % (path, len(web_files)))
+
+              infos = {i.filename.replace("\\", "/"): i.file_size
+                       for i in zipfile.ZipFile(path).infolist()}
+              if infos.get(top + "/web/index.html", 0) < 500:
+                  failures.append("%s: web/index.html missing or truncated" % path)
+
+              digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+              sidecar = path + ".sha256"
+              if not os.path.exists(sidecar):
+                  failures.append("%s: missing checksum file" % path)
+              else:
+                  recorded = open(sidecar, encoding="utf-8").read().split()[0].lower()
+                  if recorded != digest:
+                      failures.append("%s: sha256 mismatch (%s vs %s)" % (sidecar, recorded, digest))
+
+          if failures:
+              for item in failures:
+                  print("::error::" + item)
+              sys.exit(1)
+          print("package contents OK")
+          PY
+
+      - name: Write release notes
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          cat > notes.md << NOTES
+          ## WeKnora Lite ${VERSION}（Windows x64 便携版）
+
+          基于上游 [Tencent/WeKnora](https://github.com/Tencent/WeKnora) Lite 版构建的 **非官方发行版**，
+          由个人 fork 用 GitHub Actions 在 Windows 上原生编译（CGO：sqlite3 + sqlite-vec + DuckDB）。
+          运行时不需要 Docker / PostgreSQL / Redis，数据保存在本地。
+
+          ### 下载哪个
+
+          | 文件 | 说明 |
+          | --- | --- |
+          | WeKnora-Lite-Desktop_${VERSION}_windows_amd64.zip | 桌面图形版，解压双击即用（推荐） |
+          | WeKnora-lite_${VERSION}_windows_amd64.zip | Web CLI 版，命令行启动后浏览器访问 |
+          | *.zip.sha256 | 对应 zip 的 SHA-256 校验值 |
+
+          ### 桌面版：三步启动
+
+          1. 解压到**有写权限**的目录（例如 D:\WeKnora，不要放在 C:\Program Files）。
+          2. 双击 WeKnora Lite.exe；首次启动会在同目录创建 data\ 并建好 SQLite 库。
+          3. 在界面里配置模型，默认对接本机 Ollama（http://127.0.0.1:11434）。
+
+          程序未做代码签名，若 Windows 弹出"已保护你的电脑"，点"更多信息"→"仍要运行"。
+
+          ### Web CLI 版
+
+          1. 解压后按需编辑 .env.lite（至少确认 OLLAMA_BASE_URL）。
+          2. 运行 WeKnora-lite.exe。
+          3. 浏览器打开 http://127.0.0.1:8080 。
+
+          ### 目录里必须有这些（缺一个就会白屏或启动失败）
+
+          - WeKnora Lite.exe / WeKnora-lite.exe
+          - web\ 前端静态资源（缺了是白窗口）
+          - config\ 配置与提示词模板
+          - migrations\sqlite\ 首次启动的建表脚本
+          - .env / .env.lite 运行时配置
+
+          ### 校验完整性（PowerShell）
+
+          把 zip 和同名 .sha256 下载到同一目录，然后：
+
+              (Get-FileHash .\WeKnora-Lite-Desktop_${VERSION}_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()
+
+          与 .sha256 文件第一列比对，一致再解压。
+
+          ### 数据位置
+
+          - SQLite 数据库：解压目录下的 data\weknora.db
+          - 上传的原始文件：%USERPROFILE%\.weknora\data\files
+
+          移动程序时请连 data\ 一起搬，否则会建新库。
+
+          ### 已知限制
+
+          - 未签名、无自动更新；桌面版"检查更新"查的是上游 Tencent/WeKnora 的 release，
+            本 fork 的产物不在其中，因此不可用。
+          - 仅 Windows x64（ARM64 未构建）。
+          - 版本号取自仓库根 VERSION 文件：${VERSION}。
+          NOTES
+          cat notes.md
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Release ${TAG} exists — uploading assets with --clobber"
+            gh release upload "${TAG}" dist/* --clobber
+          elif git ls-remote --tags --exit-code origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --verify-tag \
+              --title "WeKnora Lite ${TAG#win-v} (Windows)" \
+              --notes-file notes.md dist/*
+          else
+            gh release create "${TAG}" --target "${GITHUB_SHA}" \
+              --title "WeKnora Lite ${TAG#win-v} (Windows)" \
+              --notes-file notes.md dist/*
+          fi
