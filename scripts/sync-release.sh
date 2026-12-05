@@ -90,13 +90,14 @@ if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
 fi
 
 # ---------- 4. 同步 wails.json（本地构建一致性，CI 里也会 sed 一次） ----------
-if [ -f cmd/desktop/wails.json ]; then
+if [ -f cmd/desktop/wails.json ] && ! grep -qF "\"productVersion\": \"${NEW_VERSION}\"" cmd/desktop/wails.json; then
   sed -i "s/\"productVersion\": \"[^\"]*\"/\"productVersion\": \"${NEW_VERSION}\"/" cmd/desktop/wails.json
 fi
 
 # ---------- 5. 提交版本变更 ----------
-if [ -n "$(git status --porcelain)" ]; then
-  git add VERSION cmd/desktop/wails.json
+git add VERSION
+[ -f cmd/desktop/wails.json ] && git add cmd/desktop/wails.json
+if ! git diff --cached --quiet; then
   git commit -m "chore: bump version to ${NEW_VERSION}"
   info "已提交版本号变更 -> ${NEW_VERSION}"
 fi
