@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -140,10 +142,34 @@ func checkUpdate(ctx context.Context, currentVersion string, showUpToDate bool, 
 				// sent to the release page instead of updating in place.
 				canSelfUpdate := selfUpdateSupported()
 
+				// Windows releases publish a "<asset>.sha256" sidecar for every
+				// asset. Verify the download against it before executing and
+				// refuse to install if the sidecar is missing or unreadable, so
+				// we never run an unverified binary. Non-Windows updates keep the
+				// previous behaviour (their releases may not carry sidecars).
+				var expectedSHA string
+				if runtime.GOOS == "windows" && canSelfUpdate && assetURL != "" {
+					sum, err := releaseChecksum(release.Assets, assetName)
+					if err != nil {
+						logger.Warnf(context.Background(), "Refusing to update: %v", err)
+						if !autoDownload {
+							wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
+								Type:          wailsruntime.ErrorDialog,
+								Title:         "Update Failed",
+								Message:       fmt.Sprintf("Could not verify the update checksum:\n%v", err),
+								Buttons:       []string{"OK"},
+								DefaultButton: "OK",
+							})
+						}
+						return
+					}
+					expectedSHA = sum
+				}
+
 				if autoDownload {
 					if canSelfUpdate && assetURL != "" {
 						// Silent download in background
-						downloadAndInstall(ctx, assetURL, assetName, currentVersion, latestVersion, true)
+						downloadAndInstall(ctx, assetURL, assetName, expectedSHA, currentVersion, latestVersion, true)
 					}
 					return
 				}
@@ -158,7 +184,7 @@ func checkUpdate(ctx context.Context, currentVersion string, showUpToDate bool, 
 				})
 				if choice == "Download" {
 					if canSelfUpdate && assetURL != "" {
-						downloadAndInstall(ctx, assetURL, assetName, currentVersion, latestVersion, false)
+						downloadAndInstall(ctx, assetURL, assetName, expectedSHA, currentVersion, latestVersion, false)
 					} else {
 						// Portable copy, or a release without a suitable asset:
 						// fall back to opening the release page.
@@ -209,7 +235,7 @@ func findBestAsset(assets []githubAsset, goos, goarch string) (string, string) {
 		for _, asset := range assets {
 			name := strings.ToLower(asset.Name)
 			if strings.HasSuffix(name, ".exe") && strings.Contains(name, osKeyword) &&
-				(strings.Contains(name, archKeyword) || strings.Contains(name, "universal") || strings.Contains(name, "aarch64")) {
+				(strings.Contains(name, archKeyword) || strings.Contains(name, "universal")) {
 				return asset.BrowserDownloadURL, asset.Name
 			}
 		}
@@ -277,71 +303,76 @@ func selfUpdateSupported() bool {
 	)
 }
 
-func downloadAndInstall(ctx context.Context, url string, filename string, currentVersion string, latestVersion string, silent bool) {
+// updateDownloadTimeout bounds the installer download. It is far larger than
+// the 10s API timeout above because the installer is tens to hundreds of MB.
+const updateDownloadTimeout = 15 * time.Minute
+
+// maxUpdateDownloadSize caps the installer download so a streaming or bogus
+// response cannot fill the temp disk. The real installers are far smaller.
+const maxUpdateDownloadSize = 512 << 20
+
+func downloadAndInstall(ctx context.Context, url, filename, expectedSHA, currentVersion, latestVersion string, silent bool) {
 	tempDir := os.TempDir()
-	savePath := filepath.Join(tempDir, filename)
+	// Use a unique name so a leftover file from an earlier run cannot be picked
+	// up by accident and concurrent checks do not collide.
+	savePath := filepath.Join(tempDir, fmt.Sprintf("weknora-update-%d-%s", time.Now().UnixNano(), filename))
 
 	go func() {
 		logger.Infof(context.Background(), "Starting download from %s to %s", url, savePath)
-		resp, err := http.Get(url)
+		client := &http.Client{Timeout: updateDownloadTimeout}
+		resp, err := client.Get(url)
 		if err != nil {
-			logger.Warnf(context.Background(), "Download failed: %v", err)
-			if !silent {
-				wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
-					Type:          wailsruntime.ErrorDialog,
-					Title:         "Download Failed",
-					Message:       fmt.Sprintf("Failed to download the update:\n%v", err),
-					Buttons:       []string{"OK"},
-					DefaultButton: "OK",
-				})
-			}
+			downloadFailed(ctx, silent, "Download Failed", fmt.Sprintf("Failed to download the update:\n%v", err))
 			return
 		}
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
-			logger.Warnf(context.Background(), "Download failed, server returned status: %d", resp.StatusCode)
-			if !silent {
-				wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
-					Type:          wailsruntime.ErrorDialog,
-					Title:         "Download Failed",
-					Message:       fmt.Sprintf("Server returned status: %d", resp.StatusCode),
-					Buttons:       []string{"OK"},
-					DefaultButton: "OK",
-				})
-			}
+			downloadFailed(ctx, silent, "Download Failed", fmt.Sprintf("Server returned status: %d", resp.StatusCode))
 			return
 		}
 
 		out, err := os.Create(savePath)
 		if err != nil {
-			logger.Warnf(context.Background(), "Failed to create file for download: %v", err)
-			if !silent {
-				wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
-					Type:          wailsruntime.ErrorDialog,
-					Title:         "Save Failed",
-					Message:       fmt.Sprintf("Failed to save the update file:\n%v", err),
-					Buttons:       []string{"OK"},
-					DefaultButton: "OK",
-				})
-			}
+			downloadFailed(ctx, silent, "Save Failed", fmt.Sprintf("Failed to save the update file:\n%v", err))
 			return
 		}
-		defer out.Close()
 
-		_, err = io.Copy(out, resp.Body)
+		// Cap the copy at max+1 so an oversized or streaming body cannot fill
+		// the disk; the extra byte lets us distinguish "at the cap" from "over".
+		written, err := io.Copy(out, io.LimitReader(resp.Body, maxUpdateDownloadSize+1))
+		closeErr := out.Close()
 		if err != nil {
-			logger.Warnf(context.Background(), "Error occurred during download copying: %v", err)
-			if !silent {
-				wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
-					Type:          wailsruntime.ErrorDialog,
-					Title:         "Download Error",
-					Message:       fmt.Sprintf("An error occurred while downloading:\n%v", err),
-					Buttons:       []string{"OK"},
-					DefaultButton: "OK",
-				})
-			}
+			downloadFailed(ctx, silent, "Download Error", fmt.Sprintf("An error occurred while downloading:\n%v", err))
 			return
+		}
+		if closeErr != nil {
+			downloadFailed(ctx, silent, "Download Error", fmt.Sprintf("Failed to finalize the update file:\n%v", closeErr))
+			return
+		}
+		if written > maxUpdateDownloadSize {
+			os.Remove(savePath)
+			downloadFailed(ctx, silent, "Download Failed", "The update file is larger than expected; aborting.")
+			return
+		}
+
+		// Verify against the published .sha256 sidecar before executing. This
+		// catches truncation and an inconsistent MITM; it does not stop a fully
+		// compromised release account (which could publish a matching hash),
+		// for which code-signing is the stronger defence.
+		if expectedSHA != "" {
+			actual, err := sha256Hex(savePath)
+			if err != nil {
+				os.Remove(savePath)
+				downloadFailed(ctx, silent, "Verification Failed", fmt.Sprintf("Failed to read the downloaded file for verification:\n%v", err))
+				return
+			}
+			if !strings.EqualFold(actual, expectedSHA) {
+				os.Remove(savePath)
+				logger.Warnf(context.Background(), "Update checksum mismatch: expected %s, got %s", expectedSHA, actual)
+				downloadFailed(ctx, silent, "Verification Failed", "The downloaded update failed integrity verification. It will not be installed.")
+				return
+			}
 		}
 
 		logger.Infof(context.Background(), "Download completed successfully: %s", savePath)
@@ -359,6 +390,71 @@ func downloadAndInstall(ctx context.Context, url string, filename string, curren
 			applyUpdateAndRestart(ctx, savePath)
 		}
 	}()
+}
+
+// downloadFailed logs an update failure and, outside silent mode, shows an
+// error dialog. It keeps the many downloadAndInstall error branches consistent.
+func downloadFailed(ctx context.Context, silent bool, title, message string) {
+	logger.Warnf(context.Background(), "%s: %s", title, message)
+	if !silent {
+		wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
+			Type:          wailsruntime.ErrorDialog,
+			Title:         title,
+			Message:       message,
+			Buttons:       []string{"OK"},
+			DefaultButton: "OK",
+		})
+	}
+}
+
+// sha256Hex returns the lower-case hex SHA-256 of the file at path.
+func sha256Hex(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// releaseChecksum returns the hex SHA-256 published beside the given asset, or
+// an error if the sidecar is missing or cannot be fetched/parsed. The Windows
+// workflow publishes a "<asset>.sha256" sidecar for every asset, so an updater
+// can verify the download before executing it.
+func releaseChecksum(assets []githubAsset, filename string) (string, error) {
+	sidecar := filename + ".sha256"
+	var url string
+	for _, asset := range assets {
+		if strings.EqualFold(asset.Name, sidecar) {
+			url = asset.BrowserDownloadURL
+			break
+		}
+	}
+	if url == "" {
+		return "", fmt.Errorf("no checksum sidecar for %s", filename)
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("checksum sidecar returned status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return "", err
+	}
+	fields := strings.Fields(string(body))
+	if len(fields) == 0 {
+		return "", fmt.Errorf("empty checksum sidecar for %s", filename)
+	}
+	sum := strings.ToLower(fields[0])
+	if len(sum) != 64 {
+		return "", fmt.Errorf("unexpected checksum format in sidecar for %s", filename)
+	}
+	return sum, nil
 }
 
 // desktopAboutVersion 优先使用构建脚本注入的 handler.Version，否则尝试读取仓库根目录 VERSION（本地 wails dev 等未带 ldflags 时）。
@@ -394,9 +490,10 @@ func applyUpdateAndRestart(ctx context.Context, savePath string) {
 		scriptContent := fmt.Sprintf(`@echo off
 timeout /t 2 /nobreak
 start /wait "" "%s" /S
+del "%s"
 start "" "%s"
 del "%%~f0"
-`, savePath, execPath)
+`, savePath, savePath, execPath)
 		os.WriteFile(scriptPath, []byte(scriptContent), 0755)
 
 		cmd := exec.Command("cmd.exe", "/C", "start", "/b", scriptPath)

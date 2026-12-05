@@ -706,6 +706,7 @@ func migrateLegacyDesktopData(resourcesDir, targetDataDir string) {
 		return
 	}
 	if _, err := os.Stat(targetDataDir); err == nil {
+		logger.Infof(context.Background(), "Desktop data already exists at %s; leaving legacy data at %s in place", targetDataDir, legacyDataDir)
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(targetDataDir), 0o755); err != nil {
@@ -713,10 +714,54 @@ func migrateLegacyDesktopData(resourcesDir, targetDataDir string) {
 		return
 	}
 	if err := os.Rename(legacyDataDir, targetDataDir); err != nil {
-		logger.Warnf(context.Background(), "Failed to migrate legacy desktop data from %s to %s: %v", legacyDataDir, targetDataDir, err)
+		// os.Rename cannot move a directory across volumes on Windows
+		// (ERROR_NOT_SAME_DEVICE); fall back to a copy so a portable build on
+		// another drive does not silently start with an empty library.
+		logger.Warnf(context.Background(), "Rename failed for legacy desktop data %s -> %s: %v; falling back to copy", legacyDataDir, targetDataDir, err)
+		if copyErr := copyTree(legacyDataDir, targetDataDir); copyErr != nil {
+			logger.Warnf(context.Background(), "Failed to copy legacy desktop data from %s to %s: %v", legacyDataDir, targetDataDir, copyErr)
+			return
+		}
+		if rmErr := os.RemoveAll(legacyDataDir); rmErr != nil {
+			logger.Warnf(context.Background(), "Copied legacy desktop data to %s but failed to remove source %s: %v", targetDataDir, legacyDataDir, rmErr)
+		}
+		logger.Infof(context.Background(), "Migrated legacy desktop data to %s (copy fallback)", targetDataDir)
 		return
 	}
 	logger.Infof(context.Background(), "Migrated legacy desktop data to %s", targetDataDir)
+}
+
+// copyTree copies src (a directory tree of regular files) to dst. It is the
+// cross-volume fallback for migrateLegacyDesktopData. Symlinks are skipped: the
+// data directory holds only regular files and subdirectories.
+func copyTree(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, info.Mode().Perm())
+	}
+	if err := os.MkdirAll(dst, info.Mode().Perm()); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		if err := copyTree(filepath.Join(src, entry.Name()), filepath.Join(dst, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func listenWithRetry(addr string, maxRetries int, baseDelay time.Duration) (net.Listener, error) {

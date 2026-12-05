@@ -1,6 +1,6 @@
 name: Release Windows builds
 
-# 手动发版入口（见仓库根 HANDOFF.md）：
+# 手动发版入口：
 #   1) git tag win-v0.9.1 && git push origin win-v0.9.1
 #   2) 或 Actions → Release Windows builds → Run workflow，填同一个 tag 重跑覆盖
 #
