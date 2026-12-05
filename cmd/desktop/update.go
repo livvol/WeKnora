@@ -30,6 +30,31 @@ type githubRelease struct {
 	Assets  []githubAsset `json:"assets"`
 }
 
+// updateRepo is the "owner/repo" whose GitHub releases this build checks.
+// Release builds inject the fork (-X main.updateRepo=owner/repo); the default
+// keeps an unmodified upstream build pointed at upstream. A fork must override
+// it, because upstream releases carry no installers.
+var updateRepo = "Tencent/WeKnora"
+
+func latestReleaseURL() string {
+	return fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", updateRepo)
+}
+
+// normalizeReleaseTag maps a tag onto the vMAJOR.MINOR.PATCH form that the
+// semver comparison below expects. Upstream tags are already "v0.9.1" and pass
+// through unchanged; a fork that prefixes its tags to avoid colliding with
+// upstream ("win-v0.9.1") would otherwise fail semver.IsValid and silently
+// report "up to date" forever.
+func normalizeReleaseTag(tag string) string {
+	tag = strings.TrimSpace(tag)
+	tag = strings.TrimPrefix(tag, "win-v")
+	tag = strings.TrimPrefix(tag, "win-")
+	if !strings.HasPrefix(tag, "v") {
+		tag = "v" + tag
+	}
+	return tag
+}
+
 func checkUpdate(ctx context.Context, currentVersion string, showUpToDate bool, autoDownload bool) {
 	go func() {
 		if currentVersion == "unknown" || currentVersion == "" {
@@ -50,7 +75,7 @@ func checkUpdate(ctx context.Context, currentVersion string, showUpToDate bool, 
 		}
 
 		client := &http.Client{Timeout: 10 * time.Second}
-		req, err := http.NewRequest("GET", "https://api.github.com/repos/Tencent/WeKnora/releases/latest", nil)
+		req, err := http.NewRequest("GET", latestReleaseURL(), nil)
 		if err != nil {
 			logger.Warnf(context.Background(), "Check update failed: %v", err)
 			return
@@ -104,18 +129,22 @@ func checkUpdate(ctx context.Context, currentVersion string, showUpToDate bool, 
 			return
 		}
 
-		latestVersion := release.TagName
-		if !strings.HasPrefix(latestVersion, "v") {
-			latestVersion = "v" + latestVersion
-		}
+		latestVersion := normalizeReleaseTag(release.TagName)
 
 		if semver.IsValid(latestVersion) && semver.IsValid(currentVersion) {
 			if semver.Compare(latestVersion, currentVersion) > 0 {
 				assetURL, assetName := findBestAsset(release.Assets, runtime.GOOS, runtime.GOARCH)
+				// A portable (unzipped) copy shares the per-user data directory
+				// but not the install directory, so a silent install would add a
+				// second copy instead of replacing this one. Those builds are
+				// sent to the release page instead of updating in place.
+				canSelfUpdate := selfUpdateSupported()
 
-				if autoDownload && assetURL != "" {
-					// Silent download in background
-					downloadAndInstall(ctx, assetURL, assetName, currentVersion, latestVersion, true)
+				if autoDownload {
+					if canSelfUpdate && assetURL != "" {
+						// Silent download in background
+						downloadAndInstall(ctx, assetURL, assetName, currentVersion, latestVersion, true)
+					}
 					return
 				}
 
@@ -128,10 +157,11 @@ func checkUpdate(ctx context.Context, currentVersion string, showUpToDate bool, 
 					DefaultButton: "Download",
 				})
 				if choice == "Download" {
-					if assetURL != "" {
+					if canSelfUpdate && assetURL != "" {
 						downloadAndInstall(ctx, assetURL, assetName, currentVersion, latestVersion, false)
 					} else {
-						// Fallback to opening the release page if no specific asset is found
+						// Portable copy, or a release without a suitable asset:
+						// fall back to opening the release page.
 						wailsruntime.BrowserOpenURL(ctx, release.HTMLURL)
 					}
 				}
@@ -170,6 +200,21 @@ func findBestAsset(assets []githubAsset, goos, goarch string) (string, string) {
 		archKeyword = "arm64"
 	}
 
+	// 1a. Windows: prefer the installer over the portable .zip. Both carry
+	// "win" and "amd64" in their names and applyUpdateAndRestart runs the
+	// download with "/S" (a silent NSIS install), which a .zip cannot honour.
+	// Without this pass the update would pick whichever asset the release lists
+	// first.
+	if goos == "windows" {
+		for _, asset := range assets {
+			name := strings.ToLower(asset.Name)
+			if strings.HasSuffix(name, ".exe") && strings.Contains(name, osKeyword) &&
+				(strings.Contains(name, archKeyword) || strings.Contains(name, "universal") || strings.Contains(name, "aarch64")) {
+				return asset.BrowserDownloadURL, asset.Name
+			}
+		}
+	}
+
 	// 1. Try to match both OS and Arch
 	for _, asset := range assets {
 		name := strings.ToLower(asset.Name)
@@ -205,6 +250,31 @@ func findBestAsset(assets []githubAsset, goos, goarch string) (string, string) {
 	}
 
 	return "", ""
+}
+
+// selfUpdateSupported reports whether this process is the copy the installer
+// manages. On Windows the update is applied by running the download with "/S",
+// which installs into the installer's own directory: for an installed copy that
+// replaces the running program, while a portable copy would stay untouched and
+// gain a second installation beside it.
+func selfUpdateSupported() bool {
+	if runtime.GOOS != "windows" {
+		return true
+	}
+	execPath, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	local := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
+	if local == "" {
+		// The roaming %AppData% fallback used for the database is not where the
+		// installer puts program files.
+		return false
+	}
+	return strings.EqualFold(
+		filepath.Clean(filepath.Dir(execPath)),
+		filepath.Clean(desktopInstalledDir(local)),
+	)
 }
 
 func downloadAndInstall(ctx context.Context, url string, filename string, currentVersion string, latestVersion string, silent bool) {

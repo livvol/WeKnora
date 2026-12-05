@@ -127,6 +127,12 @@ jobs:
             echo "::error::VERSION file is '${file_version}' but tag expects '${{ needs.meta.outputs.version }}' — update VERSION before releasing."
             exit 1
           fi
+          # NSIS 的 VIProductVersion 是四段纯数字（模板里补 .0），遇到预发布号
+          # 会在 makensis 阶段才炸；提前拦下并说清原因。
+          if ! [[ "${file_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::VERSION '${file_version}' must be numeric x.y.z — the Windows installer embeds it as file and product version."
+            exit 1
+          fi
           echo "VERSION=${file_version}"
 
       # 桌面版的后端从 ./web 提供 SPA（internal/router/static.go），
@@ -146,20 +152,65 @@ jobs:
           export PATH="$(go env GOPATH)/bin:${PATH}"
           wails version
 
+      # wails build -nsis 调用 makensis；镜像通常自带 NSIS，缺了就补装。
+      - name: Install NSIS (makensis)
+        run: |
+          if ! command -v makensis >/dev/null 2>&1; then
+            echo "makensis not found, installing nsis via choco"
+            choco install nsis -y --no-progress
+            echo "C:/Program Files (x86)/NSIS" >> "${GITHUB_PATH}"
+            export PATH="/c/Program Files (x86)/NSIS:${PATH}"
+          fi
+          makensis -VERSION
+
       # wails.json 的 build:tags 是 desktop；这里显式补上，无论 CLI 是覆盖
       # 还是合并 wails.json 的 tags，最终都带上 desktop + sqlite_fts5。
-      - name: Build desktop app
+      # -nsis 额外产出按用户安装的安装器（project.nsi 已补 web/config/migrations/.env）。
+      - name: Build desktop app and NSIS installer
         run: |
+          set -euo pipefail
           eval "$(./scripts/get_version.sh env)"
-          LDFLAGS="$(./scripts/get_version.sh ldflags) -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn'"
+          # exe 文件属性与安装器版本取自 wails.json，不是 ldflags；VIProductVersion
+          # 需要 x.y.z 形式，前面已校验。
+          sed -i "s/\"productVersion\": \"[^\"]*\"/\"productVersion\": \"${VERSION}\"/" cmd/desktop/wails.json
+          grep -q "\"productVersion\": \"${VERSION}\"" cmd/desktop/wails.json
+          # main.updateRepo：fork 的"检查更新"必须查自己的 release，否则永远查不到资产。
+          LDFLAGS="$(./scripts/get_version.sh ldflags) -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn' -X 'main.updateRepo=${{ github.repository }}'"
           export CGO_CFLAGS="-Wno-deprecated-declarations"
           cd cmd/desktop
-          wails build -clean -tags "desktop,sqlite_fts5" -ldflags="${LDFLAGS}" -o "WeKnora Lite"
+          wails build -clean -nsis -tags "desktop,sqlite_fts5" -ldflags="${LDFLAGS}" -o "WeKnora Lite"
           ls -l build/bin
+          # go 链接器对不存在的 -X 符号是静默忽略的，所以直接确认 fork 名进了二进制；
+          # 否则"检查更新"会退回上游仓库，永远查不到资产。
+          if ! grep -aq "${{ github.repository }}" "build/bin/WeKnora Lite.exe"; then
+            echo "::error::updateRepo was not injected: binary does not contain ${{ github.repository }}"
+            exit 1
+          fi
 
       # 组装"解压即用"的便携目录。desktopConfigRoot() 以 exe 同目录（或祖先目录）
       # 下的 config/config.yaml 定位运行根，然后 chdir 过去，所以 web/、config/、
       # .env、migrations/sqlite/ 必须和 exe 放在一起。
+      # 两种桌面产物：
+      #   *_setup.exe  按用户安装的 NSIS 安装器，内置"检查更新→直接静默升级"
+      #   *.zip        绿色版（解压即用），更新走 release 页面手动下载
+      # 两者共用 %LOCALAPPDATA%\WeKnora Lite\data，换程序不会丢库。
+      - name: Assemble installer asset
+        run: |
+          set -euo pipefail
+          VER="${{ needs.meta.outputs.version }}"
+          NAME="WeKnora-Lite-Desktop_${VER}_windows_amd64"
+          SETUP="${NAME}_setup.exe"
+
+          INSTALLER="cmd/desktop/build/bin/WeKnora Lite-amd64-installer.exe"
+          if [ ! -f "${INSTALLER}" ]; then
+            echo "::error::wails -nsis 没有产出安装器：${INSTALLER}"
+            ls -l cmd/desktop/build/bin || true
+            exit 1
+          fi
+          cp "${INSTALLER}" "${SETUP}"
+          sha256sum "${SETUP}" > "${SETUP}.sha256"
+          ls -lh "${SETUP}" "${SETUP}.sha256"
+
       - name: Assemble portable package
         run: |
           set -euo pipefail
@@ -202,6 +253,8 @@ jobs:
           path: |
             WeKnora-Lite-Desktop_*.zip
             WeKnora-Lite-Desktop_*.zip.sha256
+            WeKnora-Lite-Desktop_*_setup.exe
+            WeKnora-Lite-Desktop_*_setup.exe.sha256
           if-no-files-found: error
           retention-days: 3
 
@@ -335,8 +388,8 @@ jobs:
           set -euo pipefail
           ls -l dist
           count="$(find dist -maxdepth 1 -type f | wc -l)"
-          if [ "${count}" -ne 4 ]; then
-            echo "::error::expected 4 assets (2 zips + 2 sha256), got ${count}"
+          if [ "${count}" -ne 6 ]; then
+            echo "::error::expected 6 assets (setup.exe + 2 zips, each with a sha256), got ${count}"
             exit 1
           fi
           python3 - <<'PY'
@@ -406,6 +459,29 @@ jobs:
                   if recorded != digest:
                       failures.append("%s: sha256 mismatch (%s vs %s)" % (sidecar, recorded, digest))
 
+          # 安装器是 NSIS 产出的 exe：只做结构性检查（MZ 头、体积、sha256 一致），
+          # 内容是否齐全由 makensis 的静态 File 路径保证。
+          setups = sorted(glob.glob("dist/*_setup.exe"))
+          if len(setups) != 1:
+              failures.append("expected exactly 1 installer (*_setup.exe), found %d" % len(setups))
+          for path in setups:
+              size = os.path.getsize(path)
+              with open(path, "rb") as fh:
+                  magic = fh.read(2)
+              if magic != b"MZ":
+                  failures.append("%s: not a Windows executable" % path)
+              if size < 1024 * 1024:
+                  failures.append("%s: suspiciously small (%d bytes)" % (path, size))
+              else:
+                  print("%s: %d bytes" % (path, size))
+              sidecar = path + ".sha256"
+              if not os.path.exists(sidecar):
+                  failures.append("%s: missing checksum file" % path)
+              else:
+                  recorded = open(sidecar, encoding="utf-8").read().split()[0].lower()
+                  if recorded != hashlib.sha256(open(path, "rb").read()).hexdigest():
+                      failures.append("%s: sha256 mismatch" % sidecar)
+
           if failures:
               for item in failures:
                   print("::error::" + item)
@@ -419,7 +495,7 @@ jobs:
         run: |
           set -euo pipefail
           cat > notes.md << NOTES
-          ## WeKnora Lite ${VERSION}（Windows x64 便携版）
+          ## WeKnora Lite ${VERSION}（Windows x64）
 
           基于上游 [Tencent/WeKnora](https://github.com/Tencent/WeKnora) Lite 版构建的 **非官方发行版**，
           由个人 fork 用 GitHub Actions 在 Windows 上原生编译（CGO：sqlite3 + sqlite-vec + DuckDB）。
@@ -429,17 +505,28 @@ jobs:
 
           | 文件 | 说明 |
           | --- | --- |
-          | WeKnora-Lite-Desktop_${VERSION}_windows_amd64.zip | 桌面图形版，解压双击即用（推荐） |
-          | WeKnora-lite_${VERSION}_windows_amd64.zip | Web CLI 版，命令行启动后浏览器访问 |
-          | *.zip.sha256 | 对应 zip 的 SHA-256 校验值 |
+          | WeKnora-Lite-Desktop_${VERSION}_windows_amd64_setup.exe | **安装版（推荐）**：按用户安装，支持应用内自动更新 |
+          | WeKnora-Lite-Desktop_${VERSION}_windows_amd64.zip | 绿色版：解压即用，需手动更新 |
+          | WeKnora-lite_${VERSION}_windows_amd64.zip | Web CLI 版：命令行启动，浏览器访问 |
+          | *.sha256 | 对应文件的 SHA-256 校验值 |
 
-          ### 桌面版：三步启动
+          ### 安装版（推荐）
 
-          1. 解压到**有写权限**的目录（例如 D:\WeKnora，不要放在 C:\Program Files）。
-          2. 双击 WeKnora Lite.exe；首次启动会在同目录创建 data\ 并建好 SQLite 库。
-          3. 在界面里配置模型，默认对接本机 Ollama（http://127.0.0.1:11434）。
+          双击 setup.exe 直接安装，**不需要管理员权限**：
+
+          - 装到 %LOCALAPPDATA%\Programs\WeKnora Lite，开始菜单和桌面各建一个快捷方式；
+          - 数据在 %LOCALAPPDATA%\WeKnora Lite\data，和程序目录分开，所以升级、重装、卸载都不会动它；
+          - **升级方式**：菜单 WeKnora Lite → Check for Updates...，或设置里的"自动下载更新"。
+            检测到新版本会下载并静默安装，重启即完成；已存在的 .env 不会被覆盖。
+          - 卸载：从"应用和功能"卸载即可。用户数据会保留，要彻底清理请手动删除上述数据目录。
 
           程序未做代码签名，若 Windows 弹出"已保护你的电脑"，点"更多信息"→"仍要运行"。
+
+          ### 绿色版
+
+          解压到有写权限的目录，双击 WeKnora Lite.exe。绿色版**不会**自动更新（否则会在
+          %LOCALAPPDATA%\Programs 里多装一份）：检查更新会直接打开本页，重新下载解压、覆盖程序文件即可。
+          数据同样在 %LOCALAPPDATA%\WeKnora Lite\data，覆盖程序不会影响它。
 
           ### Web CLI 版
 
@@ -457,23 +544,20 @@ jobs:
 
           ### 校验完整性（PowerShell）
 
-          把 zip 和同名 .sha256 下载到同一目录，然后：
+          把文件和同名 .sha256 下载到同一目录，然后：
 
-              (Get-FileHash .\WeKnora-Lite-Desktop_${VERSION}_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()
+              (Get-FileHash .\WeKnora-Lite-Desktop_${VERSION}_windows_amd64_setup.exe -Algorithm SHA256).Hash.ToLower()
 
-          与 .sha256 文件第一列比对，一致再解压。
+          与 .sha256 文件第一列比对，一致再运行。
 
           ### 数据位置
 
-          - SQLite 数据库：解压目录下的 data\weknora.db
+          - SQLite 数据库：%LOCALAPPDATA%\WeKnora Lite\data\weknora.db
           - 上传的原始文件：%USERPROFILE%\.weknora\data\files
-
-          移动程序时请连 data\ 一起搬，否则会建新库。
 
           ### 已知限制
 
-          - 未签名、无自动更新；桌面版"检查更新"查的是上游 Tencent/WeKnora 的 release，
-            本 fork 的产物不在其中，因此不可用。
+          - 未签名；不自动跟进上游，新版本由本仓库手动发布（发出来后应用内可自动升级）。
           - 仅 Windows x64（ARM64 未构建）。
           - 版本号取自仓库根 VERSION 文件：${VERSION}。
           NOTES

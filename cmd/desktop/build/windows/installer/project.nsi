@@ -1,5 +1,8 @@
 ; Based on the Wails v2.12.0 default installer (MIT).
-; See licenses/Wails-MIT.txt. Local change: install the notice/source bundle.
+; See licenses/Wails-MIT.txt.
+; Local changes: install per-user without elevation, ship the runtime resources
+; the Lite backend loads from the program directory (web/, config/,
+; migrations/sqlite/, .env), and keep the notice/source bundle.
 Unicode true
 
 ####
@@ -31,6 +34,13 @@ Unicode true
 ## !define UNINST_KEY_NAME     "UninstKeyInRegistry"  # Default "${INFO_COMPANYNAME}${INFO_PRODUCTNAME}"
 ####
 ## !define REQUEST_EXECUTION_LEVEL "admin"            # Default "admin"  see also https://nsis.sourceforge.io/Docs/Chapter4.html
+####
+## Install per-user instead of per-machine. The in-app updater applies an update
+## by running this installer with "/S" from a normal (non-elevated) process, and
+## an elevated installer would stop at a UAC prompt. wails_tools.nsh reads this
+## define for both RequestExecutionLevel and SetShellVarContext, so it has to be
+## set before the include below.
+!define REQUEST_EXECUTION_LEVEL "user"
 ####
 ## Include the wails tools
 ####
@@ -74,7 +84,11 @@ ManifestDPIAware true
 
 Name "${INFO_PRODUCTNAME}"
 OutFile "..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe" # Name of the installer's file.
-InstallDir "$PROGRAMFILES64\${INFO_COMPANYNAME}\${INFO_PRODUCTNAME}" # Default installing folder ($PROGRAMFILES is Program Files folder).
+; Per-user install (%LOCALAPPDATA%\Programs\WeKnora Lite): writable without
+; elevation, and not shared between users. Must match desktopInstalledDir in
+; cmd/desktop/desktop_layout.go, which is what the updater uses to recognise an
+; installed copy.
+InstallDir "$LOCALAPPDATA\Programs\${INFO_PRODUCTNAME}"
 ShowInstDetails show # This will always show the installation details.
 
 Function .onInit
@@ -97,6 +111,28 @@ Section
     File /r "..\..\..\..\..\licenses\*"
     SetOutPath $INSTDIR
 
+    ; Runtime resources. The Lite backend reads all of these from the program
+    ; directory at startup: ./web is the SPA served by internal/router/static.go,
+    ; config/config.yaml anchors the runtime root (cmd/desktop/desktop_env.go),
+    ; migrations/sqlite creates the schema, and .env supplies DB_DRIVER. Shipping
+    ; only the executable installs an app that opens a blank window.
+    SetOutPath "$INSTDIR\web"
+    File /r "..\..\..\..\..\web\*"
+
+    SetOutPath "$INSTDIR\config"
+    File /r "..\..\..\..\..\config\*"
+
+    SetOutPath "$INSTDIR\migrations\sqlite"
+    File /r "..\..\..\..\..\migrations\sqlite\*"
+
+    SetOutPath $INSTDIR
+    ; An existing .env holds the user's endpoints, keys and storage settings.
+    ; SetOverwrite off keeps it across upgrades instead of resetting it to the
+    ; template on every /S update.
+    SetOverwrite off
+    File /oname=.env "..\..\..\..\..\.env.lite.example"
+    SetOverwrite on
+
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
@@ -111,6 +147,9 @@ Section "uninstall"
 
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 
+    ; User data lives in %LOCALAPPDATA%\WeKnora Lite, a sibling of $INSTDIR, so
+    ; this leaves the library and uploads in place (they are kept on uninstall
+    ; on purpose; delete that folder by hand to remove them).
     RMDir /r $INSTDIR
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"

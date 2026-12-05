@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -428,6 +429,11 @@ func main() {
 }
 
 func configureDesktopStorage(execPath string) {
+	if runtime.GOOS == "windows" {
+		configureWindowsDesktopStorage(execPath)
+		return
+	}
+
 	if execPath == "" || !strings.Contains(execPath, ".app/Contents/MacOS") {
 		return
 	}
@@ -449,6 +455,51 @@ func configureDesktopStorage(execPath string) {
 	}
 
 	_ = os.Setenv("DB_PATH", dbPath)
+}
+
+// configureWindowsDesktopStorage keeps the SQLite database out of the program
+// directory. The installer is a per-user install under
+// %LOCALAPPDATA%\Programs\WeKnora Lite, running without elevation, and a portable
+// copy may be unzipped anywhere (including Program Files). A relative
+// ./data/weknora.db resolved against the working directory would either fail to
+// create there or be removed by the uninstaller (RMDir /r $INSTDIR). Using one
+// per-user location for both distributions also means an upgrade that replaces
+// the program files keeps the library intact.
+func configureWindowsDesktopStorage(execPath string) {
+	dataRoot, err := windowsDesktopDataRoot()
+	if err != nil {
+		logger.Warnf(context.Background(), "Failed to resolve desktop data dir: %v", err)
+		return
+	}
+
+	targetDataDir := filepath.Join(dataRoot, "data")
+	if execPath != "" {
+		// Earlier portable builds kept the database next to the executable;
+		// move it once so those users do not start with an empty library.
+		migrateLegacyDesktopData(filepath.Dir(execPath), targetDataDir)
+	}
+
+	dbPath := resolveDesktopDataPath(os.Getenv("DB_PATH"), filepath.Join("data", "weknora.db"), dataRoot)
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		logger.Warnf(context.Background(), "Failed to create desktop DB directory %s: %v", filepath.Dir(dbPath), err)
+	}
+
+	_ = os.Setenv("DB_PATH", dbPath)
+}
+
+// windowsDesktopDataRoot is %LOCALAPPDATA%\WeKnora Lite — a sibling of the
+// Programs\WeKnora Lite install directory, not a child of it. Roaming %AppData%
+// (os.UserConfigDir) is only a fallback: a SQLite database and its WAL files
+// should not roam between machines.
+func windowsDesktopDataRoot() (string, error) {
+	if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
+		return filepath.Join(local, desktopInstallDirName), nil
+	}
+	cfgDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cfgDir, desktopInstallDirName), nil
 }
 
 // configureDesktopFileStorage points Lite file uploads at ~/.weknora/data/files.
