@@ -14,7 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
+	goruntime "runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -429,7 +429,7 @@ func main() {
 }
 
 func configureDesktopStorage(execPath string) {
-	if runtime.GOOS == "windows" {
+	if goruntime.GOOS == "windows" {
 		configureWindowsDesktopStorage(execPath)
 		return
 	}
