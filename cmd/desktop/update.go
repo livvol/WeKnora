@@ -208,6 +208,12 @@ func checkUpdate(ctx context.Context, currentVersion string, showUpToDate bool, 
 }
 
 func findBestAsset(assets []githubAsset, goos, goarch string) (string, string) {
+	// Checksum sidecars repeat the os/arch words of the artifact they describe,
+	// so every substring pass below would happily hand back "...setup.exe.sha256"
+	// as the binary to download and run. They are text, never runnable, and are
+	// read by releaseChecksum instead.
+	assets = withoutChecksumSidecars(assets)
+
 	osKeyword := ""
 	switch goos {
 	case "darwin":
@@ -276,6 +282,17 @@ func findBestAsset(assets []githubAsset, goos, goarch string) (string, string) {
 	}
 
 	return "", ""
+}
+
+func withoutChecksumSidecars(assets []githubAsset) []githubAsset {
+	kept := make([]githubAsset, 0, len(assets))
+	for _, asset := range assets {
+		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(asset.Name)), ".sha256") {
+			continue
+		}
+		kept = append(kept, asset)
+	}
+	return kept
 }
 
 // selfUpdateSupported reports whether this process is the copy the installer
