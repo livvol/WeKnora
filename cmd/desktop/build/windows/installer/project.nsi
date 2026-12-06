@@ -141,7 +141,19 @@ Section
     !insertmacro wails.associateCustomProtocols
 
     !insertmacro wails.writeUninstaller
-    ; 记录安装目录，供下次 /S 静默升级装回同一目录（按用户安装用 HKCU）。
+    ; wails 模板把卸载信息写到 HKLM，但我们是按用户安装（免管理员），HKLM 写入会
+    ; 被静默拒绝，导致「设置 → 应用」里看不到卸载项。这里补写一份到 HKCU。
+    SetRegView 64
+    WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${INFO_COMPANYNAME}"
+    WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${INFO_PRODUCTNAME}"
+    WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${INFO_PRODUCTVERSION}"
+    WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
+    WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
+    ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+    IntFmt $0 "0x%08X" $0
+    WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
+    ; 记录安装目录，供下次 /S 静默升级装回同一目录。
     WriteRegStr HKCU "Software\${INFO_PRODUCTNAME}" "InstallLocation" "$INSTDIR"
 SectionEnd
 
@@ -162,5 +174,6 @@ Section "uninstall"
     !insertmacro wails.unassociateCustomProtocols
 
     !insertmacro wails.deleteUninstaller
+    DeleteRegKey HKCU "${UNINST_KEY}"
     DeleteRegKey HKCU "Software\${INFO_PRODUCTNAME}"
 SectionEnd
