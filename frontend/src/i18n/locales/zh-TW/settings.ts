@@ -1363,6 +1363,33 @@ export default {
     hostApprovalDefault: {
       title: '預設執行權限審批',
       description: '智慧體要刪除檔案，或寫入工作區以外時，用這裡決定是每次詢問你，還是由模型替你審批。新工作階段按這個開始；目前工作階段可在輸入框左側切換。'
-    }
+    },
+    dataDirectory: {
+      title: '資料目錄',
+      description: '資料庫和上傳的檔案預設放在系統碟上。如果系統碟空間不足，可以把整個知識庫換到其他磁碟：重新啟動後會自動複製過去，舊資料會保留到您確認刪除為止。',
+      database: '資料庫',
+      files: '上傳檔案',
+      newDirectory: '新目錄',
+      defaultLabel: '預設目錄',
+      pendingRestart: '已儲存新目錄，重新啟動應用程式後才會複製資料。',
+      errorPrefix: '目前仍在原目錄執行：',
+      change: '變更目錄…',
+      changeConfirmTitle: '更換資料目錄',
+      changeConfirmBody: '重新啟動應用程式後，目前的資料庫和上傳檔案會複製到下面的目錄。舊資料會保留，確認新目錄運作正常後可以在設定裡刪除。',
+      changeConfirmOk: '儲存',
+      changeConfirmCancel: '取消',
+      saved: '已儲存，重新啟動應用程式後生效。',
+      saveFailed: '儲存資料目錄失敗',
+      legacyTitle: '舊資料可以刪除',
+      legacyDescription: '遷移後舊目錄仍佔用磁碟空間。確認新目錄運作正常後再刪除：',
+      clean: '刪除舊資料',
+      cleanConfirmTitle: '刪除舊資料',
+      cleanConfirmBody: '以下目錄會被永久刪除。資料庫和上傳檔案已經複製到新目錄：',
+      cleanConfirmOk: '刪除',
+      cleanConfirmCancel: '取消',
+      cleaned: '舊資料已刪除',
+      cleanFailed: '刪除舊資料失敗',
+      removableNote: '資料目錄在可移除磁碟上，為確保安全不會自動提供清理，請自行確認後刪除舊目錄。'
+    },
   }
 }

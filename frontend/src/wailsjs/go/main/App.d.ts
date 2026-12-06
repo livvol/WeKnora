@@ -13,17 +13,43 @@ export function GetApprovalMode():Promise<string>;
 
 export function GetAutoSetupToken():Promise<string>;
 
+export function GetDesktopDataDirSupported():Promise<boolean>;
+
+export function GetDesktopDataDir():Promise<string>;
+
+export function GetDesktopDataDirActive():Promise<string>;
+
+export function GetDesktopDataDirActiveFiles():Promise<string>;
+
+export function GetDesktopDataDirDefault():Promise<string>;
+
+export function GetDesktopDataDirError():Promise<string>;
+
+export function GetDesktopDataDirPendingRestart():Promise<boolean>;
+
 export function GetDesktopHTTPBindPublicSetting():Promise<boolean>;
 
 export function GetDesktopHTTPPortSetting():Promise<number>;
 
+export function GetDesktopLegacyDataBytes():Promise<number>;
+
+export function GetDesktopLegacyDataDirs():Promise<Array<string>>;
+
 export function GetDesktopListenPublicActive():Promise<boolean>;
 
+export function CanCleanDesktopLegacyData():Promise<boolean>;
+
+export function CleanDesktopLegacyData():Promise<void>;
+
 export function GetProjectDirs():Promise<Array<string>>;
+
+export function PickDesktopDataDir():Promise<string>;
 
 export function PickProjectDir():Promise<string>;
 
 export function RemoveProjectDir(arg1:string):Promise<void>;
+
+export function SetDesktopDataDir(arg1:string):Promise<void>;
 
 export function SetApprovalMode(arg1:string):Promise<void>;
 

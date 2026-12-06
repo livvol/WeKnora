@@ -1363,6 +1363,33 @@ export default {
     hostApprovalDefault: {
       title: '기본 실행 권한 승인',
       description: '에이전트가 파일을 삭제하거나 작업 영역 밖에 쓸 때, 매번 물어볼지 모델이 대신 승인할지를 정합니다. 새 대화는 여기서 시작하고, 현재 대화는 입력창 왼쪽에서 바꿀 수 있습니다.'
-    }
+    },
+    dataDirectory: {
+      title: '데이터 디렉터리',
+      description: '데이터베이스와 업로드한 파일은 기본으로 시스템 드라이브에 저장됩니다. 공간이 부족하면 라이브러리 전체를 다른 드라이브로 옮길 수 있습니다. 다시 시작하면 복사되며, 이전 데이터는 삭제할 때까지 남습니다.',
+      database: '데이터베이스',
+      files: '업로드 파일',
+      newDirectory: '새 디렉터리',
+      defaultLabel: '기본',
+      pendingRestart: '저장했습니다. 다음 시작 후에 데이터를 복사합니다.',
+      errorPrefix: '이전 디렉터리에서 실행 중입니다: ',
+      change: '디렉터리 변경…',
+      changeConfirmTitle: '데이터 디렉터리 변경',
+      changeConfirmBody: '다시 시작하면 현재 데이터베이스와 업로드 파일이 아래 디렉터리로 복사됩니다. 이전 데이터는 남아 있으므로 새 위치가 정상인지 확인한 뒤 삭제할 수 있습니다.',
+      changeConfirmOk: '저장',
+      changeConfirmCancel: '취소',
+      saved: '저장했습니다. 다시 시작하면 적용됩니다.',
+      saveFailed: '데이터 디렉터리를 저장하지 못했습니다',
+      legacyTitle: '이전 데이터를 삭제할 수 있습니다',
+      legacyDescription: '마이그레이션 후 이전 복사본이 남아 있습니다. 새 디렉터리가 정상인지 확인한 뒤 삭제하세요:',
+      clean: '이전 데이터 삭제',
+      cleanConfirmTitle: '이전 데이터 삭제',
+      cleanConfirmBody: '다음 디렉터리가 영구적으로 삭제됩니다. 데이터베이스와 업로드 파일은 이미 새 디렉터리로 복사되었습니다:',
+      cleanConfirmOk: '삭제',
+      cleanConfirmCancel: '취소',
+      cleaned: '이전 데이터를 삭제했습니다',
+      cleanFailed: '이전 데이터를 삭제하지 못했습니다',
+      removableNote: '데이터 디렉터리가 이동식 미디어에 있어 안전을 위해 정리를 제공하지 않습니다. 새 위치가 안정적인지 확인한 뒤 직접 삭제하세요.'
+    },
   }
 }

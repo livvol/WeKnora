@@ -841,7 +841,34 @@ export default {
     hostApprovalDefault: {
       title: 'Default execution approval',
       description: 'When the agent deletes a file or writes outside the workspace, this chooses whether to ask you each time or let the model approve it. New chats start here; switch the current chat to the left of the input box.'
-    }
+    },
+    dataDirectory: {
+      title: 'Data directory',
+      description: 'The database and uploaded files live on the system drive by default. If that drive runs short on space, move the whole library to another disk: a restart copies it over, and the old copy stays until you delete it.',
+      database: 'Database',
+      files: 'Uploaded files',
+      newDirectory: 'New directory',
+      defaultLabel: 'Default',
+      pendingRestart: 'Saved. The library is copied after the next restart.',
+      errorPrefix: 'Still running from the previous directory: ',
+      change: 'Change directory…',
+      changeConfirmTitle: 'Change data directory',
+      changeConfirmBody: 'After a restart, the current database and uploaded files are copied to the directory below. The old copy is kept so you can delete it once the new location works.',
+      changeConfirmOk: 'Save',
+      changeConfirmCancel: 'Cancel',
+      saved: 'Saved. Restart the app to apply it.',
+      saveFailed: 'Failed to save the data directory',
+      legacyTitle: 'Old data can be deleted',
+      legacyDescription: 'The migration left the previous copy in place. Delete it once the new directory works:',
+      clean: 'Delete old data',
+      cleanConfirmTitle: 'Delete old data',
+      cleanConfirmBody: 'These directories are deleted permanently. The database and uploaded files have already been copied to the new directory:',
+      cleanConfirmOk: 'Delete',
+      cleanConfirmCancel: 'Cancel',
+      cleaned: 'Old data deleted',
+      cleanFailed: 'Failed to delete old data',
+      removableNote: 'The data directory is on removable media, so the old copy is kept for safety. Delete it yourself once you are sure the new location is stable.'
+    },
   },
   webSearchSettings: {
     title: 'Web Search Configuration',

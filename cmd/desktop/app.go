@@ -124,17 +124,73 @@ func (a *App) RemoveProjectDir(dir string) error {
 // the approved list. Users must pick a folder this way; typed paths are not
 // an authorization path.
 func (a *App) PickProjectDir() (string, error) {
+	dir, err := a.pickDirectory("Select Project Directory")
+	if err != nil {
+		return "", err
+	}
+	return appendApprovedProjectDir(dir)
+}
+
+// GetDesktopDataDirSupported reports whether this platform has the data
+// directory setting (Windows only).
+func (a *App) GetDesktopDataDirSupported() bool { return desktopDataDirSupported() }
+
+// GetDesktopDataDir returns the data root the user picked, or "" for the
+// platform default. The value only takes effect after a restart, because the
+// library is copied over before the database is opened.
+func (a *App) GetDesktopDataDir() string { return loadDesktopDataDirState().Preference }
+
+// GetDesktopDataDirActive is the directory holding the database in use now.
+func (a *App) GetDesktopDataDirActive() string { return loadDesktopDataDirState().ActiveDir }
+
+// GetDesktopDataDirActiveFiles is where uploads are stored in use now.
+func (a *App) GetDesktopDataDirActiveFiles() string { return loadDesktopDataDirState().ActiveFilesDir }
+
+// GetDesktopDataDirDefault is the platform default data directory.
+func (a *App) GetDesktopDataDirDefault() string { return loadDesktopDataDirState().DefaultDir }
+
+// GetDesktopDataDirPendingRestart is true when the saved directory differs
+// from the one this process is using, i.e. a migration is waiting for restart.
+func (a *App) GetDesktopDataDirPendingRestart() bool { return loadDesktopDataDirState().PendingRestart }
+
+// GetDesktopDataDirError explains why the saved directory is not in use (copy
+// failed, drive missing, ...). Empty when everything applied.
+func (a *App) GetDesktopDataDirError() string { return loadDesktopDataDirState().Error }
+
+// GetDesktopLegacyDataDirs lists directories a migration copied from. They are
+// only removed when the user asks for it.
+func (a *App) GetDesktopLegacyDataDirs() []string { return loadDesktopDataDirState().LegacyDirs }
+
+// GetDesktopLegacyDataBytes is the size of those leftovers, captured when the
+// copy was made.
+func (a *App) GetDesktopLegacyDataBytes() int64 { return loadDesktopDataDirState().LegacyBytes }
+
+// CanCleanDesktopLegacyData is false when the library now lives on removable
+// media: the leftovers are then the only copy that survives unplugging it.
+func (a *App) CanCleanDesktopLegacyData() bool { return loadDesktopDataDirState().CanClean }
+
+// SetDesktopDataDir validates and saves the new root. Validation creates the
+// folder and proves it is writable; the copy itself runs on the next start.
+func (a *App) SetDesktopDataDir(dir string) error { return saveDesktopDataDirPreference(dir) }
+
+// PickDesktopDataDir opens the system folder picker. Nothing is saved until the
+// user confirms and the frontend calls SetDesktopDataDir.
+func (a *App) PickDesktopDataDir() (string, error) {
+	return a.pickDirectory("Select Data Directory")
+}
+
+// CleanDesktopLegacyData deletes the directories left behind by a migration.
+// Every path is re-checked against the active data and the program directory.
+func (a *App) CleanDesktopLegacyData() error { return cleanDesktopLegacyData() }
+
+func (a *App) pickDirectory(title string) (string, error) {
 	if !a.pickingDir.CompareAndSwap(false, true) {
 		return "", fmt.Errorf("a folder picker is already open")
 	}
 	defer a.pickingDir.Store(false)
 
-	dir, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title:                "Select Project Directory",
+	return wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		Title:                title,
 		CanCreateDirectories: true,
 	})
-	if err != nil {
-		return "", err
-	}
-	return appendApprovedProjectDir(dir)
 }

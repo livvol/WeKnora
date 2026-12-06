@@ -1363,6 +1363,33 @@ export default {
     hostApprovalDefault: {
       title: '默认执行权限审批',
       description: '智能体要删除文件，或写入工作区以外时，用这里决定是每次问你，还是由模型替你审批。新会话按这个开始；当前会话可在输入框左侧切换。'
-    }
+    },
+    dataDirectory: {
+      title: '数据目录',
+      description: '数据库和上传的文件默认放在系统盘上。如果系统盘空间不够，可以把整个知识库换到别的磁盘：重启后会自动复制过去，旧数据会保留到你确认删除为止。',
+      database: '数据库',
+      files: '上传文件',
+      newDirectory: '新目录',
+      defaultLabel: '默认目录',
+      pendingRestart: '已保存新目录，重启应用后才会复制数据。',
+      errorPrefix: '当前仍在原目录运行：',
+      change: '更改目录…',
+      changeConfirmTitle: '更换数据目录',
+      changeConfirmBody: '重启应用后，当前的数据库和上传文件会复制到下面的目录。旧数据会保留，确认新目录工作正常后可以在设置里删除。',
+      changeConfirmOk: '保存',
+      changeConfirmCancel: '取消',
+      saved: '已保存，重启应用后生效。',
+      saveFailed: '保存数据目录失败',
+      legacyTitle: '旧数据可以删除',
+      legacyDescription: '迁移后旧目录仍占着磁盘空间。确认新目录工作正常后再删除：',
+      clean: '删除旧数据',
+      cleanConfirmTitle: '删除旧数据',
+      cleanConfirmBody: '以下目录会被永久删除。数据库和上传文件已经复制到新目录：',
+      cleanConfirmOk: '删除',
+      cleanConfirmCancel: '取消',
+      cleaned: '旧数据已删除',
+      cleanFailed: '删除旧数据失败',
+      removableNote: '数据目录在可移动磁盘上，为保证安全不会自动提供清理，请自行确认后删除旧目录。'
+    },
   }
 }

@@ -466,40 +466,29 @@ func configureDesktopStorage(execPath string) {
 // per-user location for both distributions also means an upgrade that replaces
 // the program files keeps the library intact.
 func configureWindowsDesktopStorage(execPath string) {
-	dataRoot, err := windowsDesktopDataRoot()
-	if err != nil {
-		logger.Warnf(context.Background(), "Failed to resolve desktop data dir: %v", err)
-		return
-	}
-
-	targetDataDir := filepath.Join(dataRoot, "data")
 	if execPath != "" {
 		// Earlier portable builds kept the database next to the executable;
 		// move it once so those users do not start with an empty library.
-		migrateLegacyDesktopData(filepath.Dir(execPath), targetDataDir)
+		if root, err := windowsDesktopDataRoot(); err == nil {
+			migrateLegacyDesktopData(filepath.Dir(execPath), filepath.Join(root, "data"))
+		}
 	}
 
-	dbPath := resolveDesktopDataPath(os.Getenv("DB_PATH"), filepath.Join("data", "weknora.db"), dataRoot)
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
-		logger.Warnf(context.Background(), "Failed to create desktop DB directory %s: %v", filepath.Dir(dbPath), err)
-	}
-
-	_ = os.Setenv("DB_PATH", dbPath)
-}
-
-// windowsDesktopDataRoot is %LOCALAPPDATA%\WeKnora Lite — a sibling of the
-// Programs\WeKnora Lite install directory, not a child of it. Roaming %AppData%
-// (os.UserConfigDir) is only a fallback: a SQLite database and its WAL files
-// should not roam between machines.
-func windowsDesktopDataRoot() (string, error) {
-	if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
-		return filepath.Join(local, desktopInstallDirName), nil
-	}
-	cfgDir, err := os.UserConfigDir()
+	layout, err := applyDesktopDataDir()
 	if err != nil {
-		return "", err
+		logger.Warnf(context.Background(), "Desktop data directory: %v", err)
 	}
-	return filepath.Join(cfgDir, desktopInstallDirName), nil
+	if layout.DBPath == "" {
+		logger.Warnf(context.Background(), "No desktop data directory; keeping DB_PATH from the environment")
+		return
+	}
+
+	_ = os.Setenv("DB_PATH", layout.DBPath)
+	if strings.TrimSpace(loadDesktopPrefs().DataDir) != "" && layout.FilesDir != "" {
+		// A configured root keeps uploads next to the database; the default
+		// layout leaves them at ~/.weknora/data/files.
+		_ = os.Setenv("LOCAL_STORAGE_BASE_DIR", layout.FilesDir)
+	}
 }
 
 // configureDesktopFileStorage points Lite file uploads at ~/.weknora/data/files.
@@ -526,10 +515,6 @@ func configureDesktopFileStorage(execPath string) {
 		return
 	}
 	_ = os.Setenv("LOCAL_STORAGE_BASE_DIR", filesPath)
-}
-
-func desktopLocalFilesDir(home string) string {
-	return filepath.Join(home, ".weknora", "data", "files")
 }
 
 func useDesktopFilesDir(raw string) bool {
@@ -593,18 +578,6 @@ func defaultMacAppSupportDir(execPath string) (string, error) {
 	}
 
 	return filepath.Join(homeDir, "Library", "Application Support", appName), nil
-}
-
-func resolveDesktopDataPath(rawPath, defaultRelativePath, appSupportDir string) string {
-	trimmed := strings.TrimSpace(rawPath)
-	if trimmed == "" {
-		trimmed = defaultRelativePath
-	}
-	if filepath.IsAbs(trimmed) {
-		return filepath.Clean(trimmed)
-	}
-	trimmed = strings.TrimPrefix(trimmed, "."+string(filepath.Separator))
-	return filepath.Join(appSupportDir, filepath.Clean(trimmed))
 }
 
 // desktopAPIProxy forwards the webview to the loopback Gin server. Pairing
@@ -729,39 +702,6 @@ func migrateLegacyDesktopData(resourcesDir, targetDataDir string) {
 		return
 	}
 	logger.Infof(context.Background(), "Migrated legacy desktop data to %s", targetDataDir)
-}
-
-// copyTree copies src (a directory tree of regular files) to dst. It is the
-// cross-volume fallback for migrateLegacyDesktopData. Symlinks are skipped: the
-// data directory holds only regular files and subdirectories.
-func copyTree(src, dst string) error {
-	info, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		data, err := os.ReadFile(src)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(dst, data, info.Mode().Perm())
-	}
-	if err := os.MkdirAll(dst, info.Mode().Perm()); err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.Type()&os.ModeSymlink != 0 {
-			continue
-		}
-		if err := copyTree(filepath.Join(src, entry.Name()), filepath.Join(dst, entry.Name())); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func listenWithRetry(addr string, maxRetries int, baseDelay time.Duration) (net.Listener, error) {

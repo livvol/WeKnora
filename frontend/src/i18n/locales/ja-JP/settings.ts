@@ -841,7 +841,34 @@ export default {
     hostApprovalDefault: {
       title: '既定の実行権限の承認',
       description: 'エージェントがファイルを削除するとき、またはワークスペースの外へ書き込むときに、毎回確認するかモデルに承認させるかを決めます。新しいチャットはここから始まり、今のチャットは入力欄の左で切り替えられます。'
-    }
+    },
+    dataDirectory: {
+      title: 'データディレクトリ',
+      description: 'データベースとアップロードされたファイルは既定でシステムドライブに保存されます。空き容量が足りない場合は、ライブラリ全体を別のドライブへ移動できます。再起動後にコピーされ、古いデータは削除するまで残ります。',
+      database: 'データベース',
+      files: 'アップロードファイル',
+      newDirectory: '新しいディレクトリ',
+      defaultLabel: '既定',
+      pendingRestart: '保存しました。次回の再起動後にデータをコピーします。',
+      errorPrefix: '以前のディレクトリで動作しています: ',
+      change: 'ディレクトリを変更…',
+      changeConfirmTitle: 'データディレクトリの変更',
+      changeConfirmBody: '再起動後、現在のデータベースとアップロードファイルが以下のディレクトリへコピーされます。古いデータは残るので、新しい場所が正常に動作してから削除できます。',
+      changeConfirmOk: '保存',
+      changeConfirmCancel: 'キャンセル',
+      saved: '保存しました。再起動後に反映されます。',
+      saveFailed: 'データディレクトリの保存に失敗しました',
+      legacyTitle: '古いデータを削除できます',
+      legacyDescription: '移行後も以前のコピーが残っています。新しいディレクトリが正常に動作することを確認してから削除してください:',
+      clean: '古いデータを削除',
+      cleanConfirmTitle: '古いデータの削除',
+      cleanConfirmBody: '以下のディレクトリは完全に削除されます。データベースとアップロードファイルは新しいディレクトリへコピー済みです:',
+      cleanConfirmOk: '削除',
+      cleanConfirmCancel: 'キャンセル',
+      cleaned: '古いデータを削除しました',
+      cleanFailed: '古いデータの削除に失敗しました',
+      removableNote: 'データディレクトリがリムーバブルメディア上にあるため、安全のためクリーンアップは提供しません。新しい場所が安定していることを確認してから手動で削除してください。'
+    },
   },
   webSearchSettings: {
     title: 'Web検索の設定',

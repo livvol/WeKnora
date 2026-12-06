@@ -18,6 +18,23 @@ type desktopPrefs struct {
 	ProjectDirs    []string `json:"project_dirs,omitempty"`
 	ApprovalMode   string   `json:"approval_mode,omitempty"`
 	SessionRoot    string   `json:"session_root,omitempty"`
+
+	// DataDir is the data root the user picked ("" = platform default). The
+	// settings page only writes it after validation; the copy happens on the
+	// next start, because SQLite cannot be relocated under a live connection.
+	DataDir string `json:"data_dir,omitempty"`
+	// ActiveDBDir and ActiveFilesDir record where this install's data actually
+	// is. They are the migration source, so they must only advance once a copy
+	// verified — otherwise a failed migration would look like an empty library.
+	ActiveDBDir    string `json:"active_db_dir,omitempty"`
+	ActiveFilesDir string `json:"active_files_dir,omitempty"`
+	// LegacyDataDirs are left over from a successful migration. Nothing deletes
+	// them automatically: the settings page offers them and the user decides.
+	LegacyDataDirs  []string `json:"legacy_data_dirs,omitempty"`
+	LegacyDataBytes int64    `json:"legacy_data_bytes,omitempty"`
+	// DataDirError is the last data-directory problem, so the settings page can
+	// explain why it is still running from the old location.
+	DataDirError string `json:"data_dir_error,omitempty"`
 }
 
 // Which stances exist, and which of them this build can serve, are decided by
