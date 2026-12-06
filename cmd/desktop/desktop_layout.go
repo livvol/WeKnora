@@ -1,26 +1,16 @@
 package main
 
-import (
-	"path/filepath"
-)
-
-// Windows on-disk layout shared by the installer, the portable package and the
-// updater. Keep desktopInstallDirName in sync with InstallDir in
-// cmd/desktop/build/windows/installer/project.nsi:
+// Windows on-disk layout shared by the installer and the portable package.
+// Keep desktopInstallDirName in sync with the data root used by
+// windowsDesktopDataRoot:
 //
-//	%LOCALAPPDATA%\Programs\WeKnora Lite   program files, written by the installer
-//	%LOCALAPPDATA%\WeKnora Lite\data       SQLite database, shared by both forms
+//	%LOCALAPPDATA%\WeKnora Lite\data   SQLite database, shared by both forms
 //
-// Data deliberately sits beside the install directory rather than under it: the
+// The database deliberately lives beside (not under) the program directory: the
 // installer runs without elevation and the uninstaller removes $INSTDIR, so a
-// database inside the program folder would either fail to be created under
-// Program Files or disappear on uninstall.
-const (
-	desktopInstallDirName = "WeKnora Lite"
-	desktopProgramsSubdir = "Programs"
-)
-
-// desktopInstalledDir is where the per-user installer places the program files.
-func desktopInstalledDir(localAppData string) string {
-	return filepath.Join(localAppData, desktopProgramsSubdir, desktopInstallDirName)
-}
+// database inside the program folder would either fail to be created or
+// disappear on uninstall. The program directory itself is user-selectable at
+// install time (the default is %LOCALAPPDATA%\Programs\WeKnora Lite); the
+// updater recognises an installed copy by the uninstall.exe marker the installer
+// writes, not by this path.
+const desktopInstallDirName = "WeKnora Lite"

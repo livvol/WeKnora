@@ -52,14 +52,6 @@ func TestFindBestAssetWindowsNeverPicksChecksumSidecar(t *testing.T) {
 	require.Equal(t, "", name)
 }
 
-func TestDesktopInstalledDir(t *testing.T) {
-	// Guards the installer/updater path contract: ProgramFiles subdir + app name.
-	require.Equal(t,
-		filepath.Join("LOCAL", "Programs", "WeKnora Lite"),
-		desktopInstalledDir("LOCAL"),
-	)
-}
-
 func TestWindowsDesktopDataRoot(t *testing.T) {
 	t.Run("LOCALAPPDATA set", func(t *testing.T) {
 		t.Setenv("LOCALAPPDATA", "C:\\Users\\u\\AppData\\Local")

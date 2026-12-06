@@ -84,11 +84,12 @@ ManifestDPIAware true
 
 Name "${INFO_PRODUCTNAME}"
 OutFile "..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe" # Name of the installer's file.
-; Per-user install (%LOCALAPPDATA%\Programs\WeKnora Lite): writable without
-; elevation, and not shared between users. Must match desktopInstalledDir in
-; cmd/desktop/desktop_layout.go, which is what the updater uses to recognise an
-; installed copy.
+; Per-user install (%LOCALAPPDATA%\Programs\WeKnora Lite by default): writable
+; without elevation, and not shared between users. InstallDirRegKey makes a
+; silent /S update reinstall into the same directory even when the user picked a
+; custom one on the directory page.
 InstallDir "$LOCALAPPDATA\Programs\${INFO_PRODUCTNAME}"
+InstallDirRegKey HKCU "Software\${INFO_PRODUCTNAME}" "InstallLocation"
 ShowInstDetails show # This will always show the installation details.
 
 Function .onInit
@@ -140,6 +141,8 @@ Section
     !insertmacro wails.associateCustomProtocols
 
     !insertmacro wails.writeUninstaller
+    ; 记录安装目录，供下次 /S 静默升级装回同一目录（按用户安装用 HKCU）。
+    WriteRegStr HKCU "Software\${INFO_PRODUCTNAME}" "InstallLocation" "$INSTDIR"
 SectionEnd
 
 Section "uninstall"
@@ -159,4 +162,5 @@ Section "uninstall"
     !insertmacro wails.unassociateCustomProtocols
 
     !insertmacro wails.deleteUninstaller
+    DeleteRegKey HKCU "Software\${INFO_PRODUCTNAME}"
 SectionEnd

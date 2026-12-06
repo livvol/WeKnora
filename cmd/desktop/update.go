@@ -291,16 +291,12 @@ func selfUpdateSupported() bool {
 	if err != nil {
 		return false
 	}
-	local := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
-	if local == "" {
-		// The roaming %AppData% fallback used for the database is not where the
-		// installer puts program files.
-		return false
-	}
-	return strings.EqualFold(
-		filepath.Clean(filepath.Dir(execPath)),
-		filepath.Clean(desktopInstalledDir(local)),
-	)
+	// The NSIS installer writes uninstall.exe into the install directory; a
+	// portable (unzipped) copy has none. Use it as the installed-copy marker
+	// instead of hardcoding the default install path, so a custom install
+	// directory chosen on the installer's directory page still self-updates.
+	_, err = os.Stat(filepath.Join(filepath.Dir(execPath), "uninstall.exe"))
+	return err == nil
 }
 
 // updateDownloadTimeout bounds the installer download. It is far larger than
