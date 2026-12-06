@@ -57,17 +57,8 @@ import { computed, h, onMounted, ref } from 'vue'
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import { useI18n } from 'vue-i18n'
 import {
-  CanCleanDesktopLegacyData,
   CleanDesktopLegacyData,
-  GetDesktopDataDir,
-  GetDesktopDataDirActive,
-  GetDesktopDataDirActiveFiles,
-  GetDesktopDataDirDefault,
-  GetDesktopDataDirError,
-  GetDesktopDataDirPendingRestart,
-  GetDesktopDataDirSupported,
-  GetDesktopLegacyDataBytes,
-  GetDesktopLegacyDataDirs,
+  GetDesktopDataDirState,
   HasDesktopDataDirExistingLibrary,
   PickDesktopDataDir,
   SetDesktopDataDir,
@@ -104,41 +95,19 @@ async function refresh() {
     return
   }
   try {
-    const isSupported = await GetDesktopDataDirSupported()
+    const state = await GetDesktopDataDirState()
     if (generation !== refreshGeneration) return
-    supported.value = isSupported
-    if (!isSupported) return
-    const [
-      newPreference,
-      newActiveDir,
-      newActiveFilesDir,
-      newDefaultDir,
-      newPendingRestart,
-      newError,
-      newLegacyDirs,
-      newLegacyBytes,
-      newCanClean,
-    ] = await Promise.all([
-      GetDesktopDataDir(),
-      GetDesktopDataDirActive(),
-      GetDesktopDataDirActiveFiles(),
-      GetDesktopDataDirDefault(),
-      GetDesktopDataDirPendingRestart(),
-      GetDesktopDataDirError(),
-      GetDesktopLegacyDataDirs(),
-      GetDesktopLegacyDataBytes(),
-      CanCleanDesktopLegacyData(),
-    ])
-    if (generation !== refreshGeneration) return
-    preference.value = newPreference
-    activeDir.value = newActiveDir
-    activeFilesDir.value = newActiveFilesDir
-    defaultDir.value = newDefaultDir
-    pendingRestart.value = newPendingRestart
-    error.value = newError
-    legacyDirs.value = newLegacyDirs || []
-    legacyBytes.value = newLegacyBytes
-    canClean.value = newCanClean
+    supported.value = state.Supported
+    if (!state.Supported) return
+    preference.value = state.Preference
+    activeDir.value = state.ActiveDir
+    activeFilesDir.value = state.ActiveFilesDir
+    defaultDir.value = state.DefaultDir
+    pendingRestart.value = state.PendingRestart
+    error.value = state.Error
+    legacyDirs.value = state.LegacyDirs || []
+    legacyBytes.value = state.LegacyBytes
+    canClean.value = state.CanClean
   } catch (err) {
     if (generation !== refreshGeneration) return
     supported.value = true

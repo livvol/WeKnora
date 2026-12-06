@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -380,7 +379,7 @@ func downloadAndInstall(ctx context.Context, url, filename, expectedSHA, current
 		// compromised release account (which could publish a matching hash),
 		// for which code-signing is the stronger defence.
 		if expectedSHA != "" {
-			actual, err := sha256Hex(savePath)
+			actual, err := hashFile(savePath)
 			if err != nil {
 				downloadFailed(ctx, silent, "Verification Failed", fmt.Sprintf("Failed to read the downloaded file for verification:\n%v", err))
 				return
@@ -424,20 +423,6 @@ func downloadFailed(ctx context.Context, silent bool, title, message string) {
 			DefaultButton: "OK",
 		})
 	}
-}
-
-// sha256Hex returns the lower-case hex SHA-256 of the file at path.
-func sha256Hex(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	hasher := sha256.New()
-	if _, err := io.Copy(hasher, file); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
 // releaseChecksum returns the hex SHA-256 published beside the given asset, or

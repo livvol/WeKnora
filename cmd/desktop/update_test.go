@@ -67,11 +67,11 @@ func TestWindowsDesktopDataRoot(t *testing.T) {
 	})
 }
 
-func TestSHA256Hex(t *testing.T) {
+func TestHashFile(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "f")
 	require.NoError(t, os.WriteFile(p, []byte("hello\n"), 0o600))
-	sum, err := sha256Hex(p)
+	sum, err := hashFile(p)
 	require.NoError(t, err)
 	require.Equal(t, "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03", sum)
 }

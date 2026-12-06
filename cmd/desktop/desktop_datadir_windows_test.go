@@ -158,7 +158,9 @@ func TestApplyDesktopDataDirMigratesOnNextStart(t *testing.T) {
 	require.NoError(t, saveDesktopDataDirPreference(target))
 
 	// The saved preference is pending until the next start copies it.
-	require.True(t, loadDesktopDataDirState().PendingRestart)
+	state, err := loadDesktopDataDirState()
+	require.NoError(t, err)
+	require.True(t, state.PendingRestart)
 
 	layout, err = applyDesktopDataDir()
 	require.NoError(t, err)
@@ -172,7 +174,9 @@ func TestApplyDesktopDataDirMigratesOnNextStart(t *testing.T) {
 	require.Equal(t, filepath.Join(target, desktopDataFilesName), pref.ActiveFilesDir)
 	require.NotEmpty(t, pref.LegacyDataDirs)
 	require.Empty(t, pref.DataDirError)
-	require.False(t, loadDesktopDataDirState().PendingRestart)
+	state, err = loadDesktopDataDirState()
+	require.NoError(t, err)
+	require.False(t, state.PendingRestart)
 
 	// A second start does not copy again.
 	legacy := pref.LegacyDataDirs
@@ -219,7 +223,9 @@ func TestCleanDesktopLegacyDataRemovesOnlyTheRecordedDirectories(t *testing.T) {
 	pref.LegacyDataFiles = []string{legacyDB}
 	pref.LegacyDataBytes = 6
 	require.NoError(t, saveDesktopPrefs(pref))
-	require.True(t, loadDesktopDataDirState().CanClean)
+	state, err := loadDesktopDataDirState()
+	require.NoError(t, err)
+	require.True(t, state.CanClean)
 
 	require.NoError(t, cleanDesktopLegacyData())
 	require.NoDirExists(t, legacy)
@@ -395,7 +401,9 @@ func TestCleanDesktopLegacyDataFailsClosedWhenDriveUnavailable(t *testing.T) {
 	original := desktopDriveType
 	defer func() { desktopDriveType = original }()
 	desktopDriveType = func(string) (uintptr, bool) { return 1, true } // DRIVE_NO_ROOT_DIR
-	require.False(t, loadDesktopDataDirState().CanClean)
+	state, err := loadDesktopDataDirState()
+	require.NoError(t, err)
+	require.False(t, state.CanClean)
 	require.Error(t, cleanDesktopLegacyData())
 	require.FileExists(t, legacy.DBPath)
 }
@@ -416,8 +424,27 @@ func TestDefaultDataDirLabelIgnoresActiveEnvironmentOverride(t *testing.T) {
 	def, err := platformDefaultDataLayout()
 	require.NoError(t, err)
 	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "custom", "library.db"))
-	state := loadDesktopDataDirState()
+	state, err := loadDesktopDataDirState()
+	require.NoError(t, err)
 	require.Equal(t, filepath.Dir(def.DBPath), state.DefaultDir)
+}
+
+func TestLoadDesktopDataDirStateReportsDesiredLayoutError(t *testing.T) {
+	isolateDesktopEnv(t)
+	t.Setenv("LOCALAPPDATA", "")
+	t.Setenv("APPDATA", "")
+
+	_, err := loadDesktopDataDirState()
+	require.Error(t, err)
+}
+
+func TestLoadDesktopDataDirStateReportsDefaultLayoutError(t *testing.T) {
+	isolateDesktopEnv(t)
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+
+	_, err := loadDesktopDataDirState()
+	require.Error(t, err)
 }
 
 func TestCopyLegacyDesktopDataRejectsNestedDestination(t *testing.T) {

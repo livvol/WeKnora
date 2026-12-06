@@ -26,32 +26,8 @@ export function GetAutoSetupToken() {
   return window['go']['main']['App']['GetAutoSetupToken']();
 }
 
-export function GetDesktopDataDirSupported() {
-  return window['go']['main']['App']['GetDesktopDataDirSupported']();
-}
-
-export function GetDesktopDataDir() {
-  return window['go']['main']['App']['GetDesktopDataDir']();
-}
-
-export function GetDesktopDataDirActive() {
-  return window['go']['main']['App']['GetDesktopDataDirActive']();
-}
-
-export function GetDesktopDataDirActiveFiles() {
-  return window['go']['main']['App']['GetDesktopDataDirActiveFiles']();
-}
-
-export function GetDesktopDataDirDefault() {
-  return window['go']['main']['App']['GetDesktopDataDirDefault']();
-}
-
-export function GetDesktopDataDirError() {
-  return window['go']['main']['App']['GetDesktopDataDirError']();
-}
-
-export function GetDesktopDataDirPendingRestart() {
-  return window['go']['main']['App']['GetDesktopDataDirPendingRestart']();
+export function GetDesktopDataDirState() {
+  return window['go']['main']['App']['GetDesktopDataDirState']();
 }
 
 export function GetDesktopHTTPBindPublicSetting() {
@@ -62,24 +38,12 @@ export function GetDesktopHTTPPortSetting() {
   return window['go']['main']['App']['GetDesktopHTTPPortSetting']();
 }
 
-export function GetDesktopLegacyDataBytes() {
-  return window['go']['main']['App']['GetDesktopLegacyDataBytes']();
-}
-
-export function GetDesktopLegacyDataDirs() {
-  return window['go']['main']['App']['GetDesktopLegacyDataDirs']();
-}
-
 export function GetDesktopListenPublicActive() {
   return window['go']['main']['App']['GetDesktopListenPublicActive']();
 }
 
 export function HasDesktopDataDirExistingLibrary(arg1) {
   return window['go']['main']['App']['HasDesktopDataDirExistingLibrary'](arg1);
-}
-
-export function CanCleanDesktopLegacyData() {
-  return window['go']['main']['App']['CanCleanDesktopLegacyData']();
 }
 
 export function CleanDesktopLegacyData() {

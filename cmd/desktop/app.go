@@ -131,43 +131,10 @@ func (a *App) PickProjectDir() (string, error) {
 	return appendApprovedProjectDir(dir)
 }
 
-// GetDesktopDataDirSupported reports whether this platform has the data
-// directory setting (Windows only).
-func (a *App) GetDesktopDataDirSupported() bool { return desktopDataDirSupported() }
-
-// GetDesktopDataDir returns the data root the user picked, or "" for the
-// platform default. The value only takes effect after a restart, because the
-// library is copied over before the database is opened.
-func (a *App) GetDesktopDataDir() string { return loadDesktopDataDirState().Preference }
-
-// GetDesktopDataDirActive is the directory holding the database in use now.
-func (a *App) GetDesktopDataDirActive() string { return loadDesktopDataDirState().ActiveDir }
-
-// GetDesktopDataDirActiveFiles is where uploads are stored in use now.
-func (a *App) GetDesktopDataDirActiveFiles() string { return loadDesktopDataDirState().ActiveFilesDir }
-
-// GetDesktopDataDirDefault is the platform default data directory.
-func (a *App) GetDesktopDataDirDefault() string { return loadDesktopDataDirState().DefaultDir }
-
-// GetDesktopDataDirPendingRestart is true when the saved directory differs
-// from the one this process is using, i.e. a migration is waiting for restart.
-func (a *App) GetDesktopDataDirPendingRestart() bool { return loadDesktopDataDirState().PendingRestart }
-
-// GetDesktopDataDirError explains why the saved directory is not in use (copy
-// failed, drive missing, ...). Empty when everything applied.
-func (a *App) GetDesktopDataDirError() string { return loadDesktopDataDirState().Error }
-
-// GetDesktopLegacyDataDirs lists directories a migration copied from. They are
-// only removed when the user asks for it.
-func (a *App) GetDesktopLegacyDataDirs() []string { return loadDesktopDataDirState().LegacyDirs }
-
-// GetDesktopLegacyDataBytes is the size of those leftovers, captured when the
-// copy was made.
-func (a *App) GetDesktopLegacyDataBytes() int64 { return loadDesktopDataDirState().LegacyBytes }
-
-// CanCleanDesktopLegacyData is false when the library now lives on removable
-// media: the leftovers are then the only copy that survives unplugging it.
-func (a *App) CanCleanDesktopLegacyData() bool { return loadDesktopDataDirState().CanClean }
+// GetDesktopDataDirState returns the settings page's current data-directory snapshot.
+func (a *App) GetDesktopDataDirState() (desktopDataDirState, error) {
+	return loadDesktopDataDirState()
+}
 
 // HasDesktopDataDirExistingLibrary lets the confirmation dialog distinguish a
 // copy into an empty folder from adopting an existing target database.

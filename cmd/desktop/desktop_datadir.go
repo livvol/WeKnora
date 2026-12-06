@@ -41,10 +41,7 @@ type desktopDataLayout struct {
 	FilesDir string
 }
 
-// desktopDataDirState is what the settings page renders. It stays a struct here
-// and is flattened into single-value bindings in app.go: the Wails bridge only
-// carries primitives, and one JSON blob would just move the decoding to the
-// frontend.
+// desktopDataDirState is the settings page's data-directory snapshot.
 type desktopDataDirState struct {
 	Supported      bool
 	Preference     string
@@ -310,26 +307,23 @@ func copyDesktopData(from, to desktopDataLayout) (desktopDataMigration, error) {
 		}
 		partial := to.FilesDir + desktopDataCopySuffix
 		_ = os.RemoveAll(partial)
+		defer os.RemoveAll(partial)
 		if err := copyTree(from.FilesDir, partial); err != nil {
-			_ = os.RemoveAll(partial)
 			return result, fmt.Errorf("migrate files: %w", err)
 		}
 		gotFiles, gotBytes, err := treeStats(partial)
 		if err != nil {
-			_ = os.RemoveAll(partial)
 			return result, fmt.Errorf("verify files directory: %w", err)
 		}
 		// Uploads are opaque blobs; a file count and byte total catch the
 		// failures that matter here (truncation, skipped entries, disk full)
 		// without hashing a multi-gigabyte library.
 		if len(gotFiles) != len(wantFiles) || gotBytes != wantBytes {
-			_ = os.RemoveAll(partial)
 			return result, fmt.Errorf(
 				"verify files directory: copied %d files/%d bytes, expected %d/%d",
 				len(gotFiles), gotBytes, len(wantFiles), wantBytes)
 		}
 		if err := os.Rename(partial, to.FilesDir); err != nil {
-			_ = os.RemoveAll(partial)
 			return result, fmt.Errorf("finish files migration: %w", err)
 		}
 		result.created = append(result.created, to.FilesDir)
@@ -384,22 +378,19 @@ func copyVerifiedFile(src, dst string, mode os.FileMode) error {
 	}
 	partial := dst + desktopDataCopySuffix
 	_ = os.Remove(partial)
+	defer os.Remove(partial)
 	srcHash, err := copyFileHashing(src, partial, mode)
 	if err != nil {
-		_ = os.Remove(partial)
 		return err
 	}
 	dstHash, err := hashFile(partial)
 	if err != nil {
-		_ = os.Remove(partial)
 		return err
 	}
 	if srcHash != dstHash {
-		_ = os.Remove(partial)
 		return fmt.Errorf("verify %s: checksum mismatch", filepath.Base(src))
 	}
 	if err := os.Rename(partial, dst); err != nil {
-		_ = os.Remove(partial)
 		return err
 	}
 	return nil
@@ -544,29 +535,37 @@ func copyLegacyDesktopData(source, target string) error {
 }
 
 // loadDesktopDataDirState reads the persisted state for the settings page.
-func loadDesktopDataDirState() desktopDataDirState {
-	pref := loadDesktopPrefs()
-	state := desktopDataDirState{
-		Supported:   desktopDataDirSupported(),
-		Preference:  pref.DataDir,
-		LegacyDirs:  pref.LegacyDataDirs,
-		LegacyBytes: pref.LegacyDataBytes,
-		Error:       pref.DataDirError,
+func loadDesktopDataDirState() (desktopDataDirState, error) {
+	state := desktopDataDirState{Supported: desktopDataDirSupported()}
+	if !state.Supported {
+		return state, nil
 	}
 
+	pref := loadDesktopPrefs()
+	state.Preference = pref.DataDir
+	state.LegacyDirs = pref.LegacyDataDirs
+	state.LegacyBytes = pref.LegacyDataBytes
+	state.Error = pref.DataDirError
+
 	active := layoutFromPrefs(pref)
-	if desired, err := desiredDataLayout(pref); err == nil {
-		if active.DBPath == "" {
-			active = desired
-		} else {
-			state.PendingRestart = !sameDesktopDataLayout(desired, active)
-		}
+	desired, err := desiredDataLayout(pref)
+	if err != nil {
+		return state, err
+	}
+	if active.DBPath == "" {
+		active = desired
+	} else {
+		state.PendingRestart = !sameDesktopDataLayout(desired, active)
 	}
 	if active.DBPath != "" {
 		state.ActiveDir = filepath.Dir(active.DBPath)
 	}
 	state.ActiveFilesDir = active.FilesDir
-	if def, err := platformDefaultDataLayout(); err == nil && def.DBPath != "" {
+	def, err := platformDefaultDataLayout()
+	if err != nil {
+		return state, err
+	}
+	if def.DBPath != "" {
 		state.DefaultDir = filepath.Dir(def.DBPath)
 	}
 	// Deleting the old copy is the last step of a migration, and it is only
@@ -574,7 +573,7 @@ func loadDesktopDataDirState() desktopDataDirState {
 	// can disappear, and then the leftovers are the only copy.
 	state.CanClean = len(pref.LegacyDataFiles) > 0 &&
 		state.ActiveDir != "" && desktopDriveIsFixed(state.ActiveDir) && fileExists(active.DBPath)
-	return state
+	return state, nil
 }
 
 // validateDesktopDataDir accepts a directory the app can use: absolute, local
