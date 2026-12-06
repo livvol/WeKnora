@@ -162,6 +162,7 @@
 | `cmd/desktop/update.go` | 上游也有自更新逻辑 | 保留校验、sidecar 过滤、安装版判定，其余跟随上游 |
 | `cmd/desktop/prefs.go` | 新增字段 + 原子写 | 字段只增不改，写入逻辑保留 fork 版本 |
 | `frontend/src/i18n/locales/*/settings.ts` | 上游会在同一对象里加键 | 只保留 `dataDirectory` 段，其余按上游 |
+| `cmd/desktop/prefs_test.go`、`cmd/desktop/desktop_env_test.go` | 上游测试按 macOS 写死路径，fork 改成跨平台 | 保留「宿主绝对路径」与两处 macOS 专用跳过 |
 | `.github/workflows/app.yml` | 触发路径与步骤列表 | 把 fork 增量重新加到上游列表里 |
 
 `desktop_datadir*.go`、`desktop_layout.go`、`sync-release.py`、`release-windows.yml` 是新增文件，正常不会冲突。

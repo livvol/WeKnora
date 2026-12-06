@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/handler"
@@ -34,12 +35,16 @@ func TestUseDesktopFilesDirReplacesDockerDefault(t *testing.T) {
 	require.True(t, useDesktopFilesDir(""))
 	require.True(t, useDesktopFilesDir("/data/files"))
 	require.True(t, useDesktopFilesDir("./data/files"))
-	require.False(t, useDesktopFilesDir("/Users/dev/custom-files"))
+	// Host-absolute, so the test keeps its meaning on Windows, where a
+	// POSIX-looking path such as "/Users/dev/custom-files" is relative.
+	require.False(t, useDesktopFilesDir(filepath.Join(t.TempDir(), "custom-files")))
 }
 
 func TestConfigureDesktopFileStorageUsesHomeWeKnora(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	// os.UserHomeDir reads USERPROFILE first on Windows and ignores HOME.
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("LOCAL_STORAGE_BASE_DIR", "/data/files")
 	configureDesktopFileStorage("")
 	require.Equal(t, filepath.Join(home, ".weknora", "data", "files"), os.Getenv("LOCAL_STORAGE_BASE_DIR"))
@@ -56,6 +61,10 @@ func TestLegacyDesktopFilesDirFollowsTheOldResolution(t *testing.T) {
 }
 
 func TestConfigureDesktopFileStorageMigratesFromTheBundleDir(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		// The migration source is a macOS .app bundle and Application Support.
+		t.Skip("the packaged desktop layout only exists on macOS")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("LOCAL_STORAGE_BASE_DIR", "custom/files")
@@ -103,7 +112,7 @@ func TestSaveApprovalModeRoundTrips(t *testing.T) {
 
 func TestProjectDirsRoundTrip(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	dirs := []string{"/Users/dev/My Project", "/Users/dev/other"}
+	dirs := []string{filepath.Join(t.TempDir(), "My Project"), filepath.Join(t.TempDir(), "other")}
 	require.NoError(t, SaveProjectDirs(dirs))
 	require.Equal(t, dirs, LoadProjectDirs())
 }
