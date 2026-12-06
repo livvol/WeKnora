@@ -308,12 +308,13 @@ func selfUpdateSupported() bool {
 	if err != nil {
 		return false
 	}
-	// The NSIS installer writes uninstall.exe into the install directory; a
-	// portable (unzipped) copy has none. Use it as the installed-copy marker
-	// instead of hardcoding the default install path, so a custom install
-	// directory chosen on the installer's directory page still self-updates.
-	_, err = os.Stat(filepath.Join(filepath.Dir(execPath), "uninstall.exe"))
-	return err == nil
+	// The file alone is insufficient: an installed directory can itself be
+	// copied and used as a portable build. Match both the HKCU install location
+	// and uninstall command to this executable's actual directory.
+	if _, err = os.Stat(filepath.Join(filepath.Dir(execPath), "uninstall.exe")); err != nil {
+		return false
+	}
+	return installedCopyMatches(execPath)
 }
 
 // updateDownloadTimeout bounds the installer download. It is far larger than
@@ -331,6 +332,12 @@ func downloadAndInstall(ctx context.Context, url, filename, expectedSHA, current
 	savePath := filepath.Join(tempDir, fmt.Sprintf("weknora-update-%d-%s", time.Now().UnixNano(), filename))
 
 	go func() {
+		handedOff := false
+		defer func() {
+			if !handedOff {
+				_ = os.Remove(savePath)
+			}
+		}()
 		logger.Infof(context.Background(), "Starting download from %s to %s", url, savePath)
 		client := &http.Client{Timeout: updateDownloadTimeout}
 		resp, err := client.Get(url)
@@ -364,7 +371,6 @@ func downloadAndInstall(ctx context.Context, url, filename, expectedSHA, current
 			return
 		}
 		if written > maxUpdateDownloadSize {
-			os.Remove(savePath)
 			downloadFailed(ctx, silent, "Download Failed", "The update file is larger than expected; aborting.")
 			return
 		}
@@ -376,12 +382,10 @@ func downloadAndInstall(ctx context.Context, url, filename, expectedSHA, current
 		if expectedSHA != "" {
 			actual, err := sha256Hex(savePath)
 			if err != nil {
-				os.Remove(savePath)
 				downloadFailed(ctx, silent, "Verification Failed", fmt.Sprintf("Failed to read the downloaded file for verification:\n%v", err))
 				return
 			}
 			if !strings.EqualFold(actual, expectedSHA) {
-				os.Remove(savePath)
 				logger.Warnf(context.Background(), "Update checksum mismatch: expected %s, got %s", expectedSHA, actual)
 				downloadFailed(ctx, silent, "Verification Failed", "The downloaded update failed integrity verification. It will not be installed.")
 				return
@@ -400,7 +404,9 @@ func downloadAndInstall(ctx context.Context, url, filename, expectedSHA, current
 		})
 
 		if choice == "Restart Now" {
-			applyUpdateAndRestart(ctx, savePath)
+			// The platform handler owns the installer only after a successful
+			// handoff. On "Later" and every earlier failure, cleanup removes it.
+			handedOff = applyUpdateAndRestart(ctx, savePath)
 		}
 	}()
 }
@@ -422,12 +428,16 @@ func downloadFailed(ctx context.Context, silent bool, title, message string) {
 
 // sha256Hex returns the lower-case hex SHA-256 of the file at path.
 func sha256Hex(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
+	defer file.Close()
+	hasher := sha256.New()
+	if _, err := io.Copy(hasher, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
 // releaseChecksum returns the hex SHA-256 published beside the given asset, or
@@ -467,6 +477,9 @@ func releaseChecksum(assets []githubAsset, filename string) (string, error) {
 	if len(sum) != 64 {
 		return "", fmt.Errorf("unexpected checksum format in sidecar for %s", filename)
 	}
+	if _, err := hex.DecodeString(sum); err != nil {
+		return "", fmt.Errorf("unexpected checksum format in sidecar for %s: %w", filename, err)
+	}
 	return sum, nil
 }
 
@@ -492,25 +505,39 @@ func desktopAboutVersion() string {
 }
 
 // applyUpdateAndRestart applies the downloaded update and restarts the application
-func applyUpdateAndRestart(ctx context.Context, savePath string) {
+func applyUpdateAndRestart(ctx context.Context, savePath string) bool {
 	if runtime.GOOS == "windows" {
-		scriptPath := filepath.Join(os.TempDir(), "weknora_update.bat")
+		scriptPath := filepath.Join(os.TempDir(), fmt.Sprintf("weknora_update_%d.bat", time.Now().UnixNano()))
 		execPath, err := os.Executable()
 		if err != nil {
 			logger.Warnf(context.Background(), "Failed to get executable path: %v", err)
-			return
+			return false
 		}
 		scriptContent := fmt.Sprintf(`@echo off
 timeout /t 2 /nobreak
 start /wait "" "%s" /S
+if errorlevel 1 (
+  echo Update installation failed. The verified installer was kept at "%s".
+  start "" "%s"
+  del "%%~f0"
+  exit /b 1
+)
 del "%s"
 start "" "%s"
 del "%%~f0"
-`, savePath, savePath, execPath)
-		os.WriteFile(scriptPath, []byte(scriptContent), 0755)
+`, savePath, savePath, execPath, savePath, execPath)
+		if err := os.WriteFile(scriptPath, []byte(scriptContent), 0755); err != nil {
+			_ = os.Remove(scriptPath)
+			logger.Warnf(context.Background(), "Failed to write update script: %v", err)
+			return false
+		}
 
 		cmd := exec.Command("cmd.exe", "/C", "start", "/b", scriptPath)
-		cmd.Start()
+		if err := cmd.Start(); err != nil {
+			_ = os.Remove(scriptPath)
+			logger.Warnf(context.Background(), "Failed to start update script: %v", err)
+			return false
+		}
 		wailsruntime.Quit(ctx)
 
 	} else if runtime.GOOS == "darwin" {
@@ -590,4 +617,5 @@ rm "$0"
 		exec.Command("xdg-open", savePath).Start()
 		wailsruntime.Quit(ctx)
 	}
+	return true
 }

@@ -2,6 +2,7 @@
 
 package main
 
-// desktopDriveIsRemovable is Windows-only: the data directory setting itself is
-// not exposed on other platforms.
-func desktopDriveIsRemovable(string) bool { return false }
+// The data directory setting is Windows-only. These defaults keep shared code
+// and non-Windows tests straightforward without weakening Windows checks.
+func desktopDriveAllowsData(string) bool { return true }
+func desktopDriveIsFixed(string) bool    { return true }

@@ -23,14 +23,17 @@ type desktopPrefs struct {
 	// settings page only writes it after validation; the copy happens on the
 	// next start, because SQLite cannot be relocated under a live connection.
 	DataDir string `json:"data_dir,omitempty"`
-	// ActiveDBDir and ActiveFilesDir record where this install's data actually
-	// is. They are the migration source, so they must only advance once a copy
-	// verified — otherwise a failed migration would look like an empty library.
+	// ActiveDBPath and ActiveFilesDir record where this install's data actually
+	// is. ActiveDBDir is retained for compatibility with the first data-dir
+	// builds, which did not preserve a custom DB_PATH filename.
+	ActiveDBPath   string `json:"active_db_path,omitempty"`
 	ActiveDBDir    string `json:"active_db_dir,omitempty"`
 	ActiveFilesDir string `json:"active_files_dir,omitempty"`
-	// LegacyDataDirs are left over from a successful migration. Nothing deletes
-	// them automatically: the settings page offers them and the user decides.
+	// LegacyDataDirs are shown in settings. LegacyDataFiles is the exact
+	// manifest cleanup may delete; a directory name alone is never proof that
+	// every file below it belongs to WeKnora.
 	LegacyDataDirs  []string `json:"legacy_data_dirs,omitempty"`
+	LegacyDataFiles []string `json:"legacy_data_files,omitempty"`
 	LegacyDataBytes int64    `json:"legacy_data_bytes,omitempty"`
 	// DataDirError is the last data-directory problem, so the settings page can
 	// explain why it is still running from the old location.
@@ -99,7 +102,28 @@ func saveDesktopPrefs(p desktopPrefs) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".desktop-prefs-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return replaceDesktopPrefsFile(tmpPath, path)
 }
 
 // LoadDesktopPrefsHTTPPort returns http_port from prefs file, or 0 if unset / invalid (ephemeral port on each launch).

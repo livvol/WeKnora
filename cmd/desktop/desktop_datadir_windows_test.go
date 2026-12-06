@@ -98,8 +98,10 @@ func TestMigrateDesktopDataCopiesLibraryAndKeepsSource(t *testing.T) {
 	require.FileExists(t, from.DBPath)
 	require.DirExists(t, from.FilesDir)
 
-	require.ElementsMatch(t, []string{filepath.Dir(from.DBPath), from.FilesDir}, migrated.LegacyDirs)
-	require.Equal(t, int64(len("sqlite-bytes")+len("pdf")+len("pdff")), migrated.LegacyBytes)
+	require.ElementsMatch(t, []string{filepath.Dir(from.DBPath)}, migrated.LegacyDirs)
+	require.Equal(t, int64(len("sqlite-bytes")+len("wal")), migrated.LegacyBytes)
+	require.ElementsMatch(t, []string{from.DBPath, from.DBPath + "-wal"}, migrated.LegacyFiles)
+	require.FileExists(t, filepath.Join(from.FilesDir, "1", "k1", "a.pdf"), "custom upload roots require manual cleanup")
 }
 
 func TestMigrateDesktopDataAdoptsExistingDatabase(t *testing.T) {
@@ -117,9 +119,9 @@ func TestMigrateDesktopDataAdoptsExistingDatabase(t *testing.T) {
 	content, err := os.ReadFile(to.DBPath)
 	require.NoError(t, err)
 	require.Equal(t, "user-db", string(content), "an existing database is adopted, never overwritten")
-	// Only the uploads were copied, so only their old directory is offered for
-	// deletion: the database the user switched away from is not touched.
-	require.Equal(t, []string{from.FilesDir}, migrated.LegacyDirs)
+	// The existing database and custom upload root are both preserved. Only a
+	// dedicated platform upload directory is eligible for automatic cleanup.
+	require.Empty(t, migrated.LegacyDirs)
 }
 
 func TestMigrateDesktopDataRollsBackOnFailure(t *testing.T) {
@@ -131,8 +133,7 @@ func TestMigrateDesktopDataRollsBackOnFailure(t *testing.T) {
 	writeFile(t, from.DBPath+"-wal", "wal")
 
 	to := configuredDataLayout(filepath.Join(t.TempDir(), "new"))
-	// The WAL copy fails at its final rename (a directory is in the way), after
-	// the database itself was already copied.
+	// The WAL copy fails before the main database commit marker is published.
 	require.NoError(t, os.MkdirAll(to.DBPath+"-wal", 0o755))
 
 	_, err := migrateDesktopData(from, to)
@@ -167,6 +168,7 @@ func TestApplyDesktopDataDirMigratesOnNextStart(t *testing.T) {
 
 	pref := loadDesktopPrefs()
 	require.Equal(t, target, pref.ActiveDBDir)
+	require.Equal(t, filepath.Join(target, desktopDataDBName), pref.ActiveDBPath)
 	require.Equal(t, filepath.Join(target, desktopDataFilesName), pref.ActiveFilesDir)
 	require.NotEmpty(t, pref.LegacyDataDirs)
 	require.Empty(t, pref.DataDirError)
@@ -205,12 +207,16 @@ func TestCleanDesktopLegacyDataRemovesOnlyTheRecordedDirectories(t *testing.T) {
 	isolateDesktopEnv(t)
 	active := configuredDataLayout(filepath.Join(t.TempDir(), "active"))
 	legacy := filepath.Join(t.TempDir(), "legacy")
-	writeFile(t, filepath.Join(legacy, desktopDataDBName), "old-db")
+	writeFile(t, active.DBPath, "active-db")
+	legacyDB := filepath.Join(legacy, desktopDataDBName)
+	writeFile(t, legacyDB, "old-db")
 
 	pref := loadDesktopPrefs()
+	pref.ActiveDBPath = active.DBPath
 	pref.ActiveDBDir = active.Root
 	pref.ActiveFilesDir = active.FilesDir
 	pref.LegacyDataDirs = []string{legacy}
+	pref.LegacyDataFiles = []string{legacyDB}
 	pref.LegacyDataBytes = 6
 	require.NoError(t, saveDesktopPrefs(pref))
 	require.True(t, loadDesktopDataDirState().CanClean)
@@ -230,16 +236,231 @@ func TestCleanDesktopLegacyDataRefusesToDeleteActiveData(t *testing.T) {
 	writeFile(t, active.DBPath, "live-db")
 
 	pref := loadDesktopPrefs()
+	pref.ActiveDBPath = active.DBPath
 	pref.ActiveDBDir = active.Root
 	pref.ActiveFilesDir = active.FilesDir
 	// A hand-edited prefs file can name the root that is in use.
 	pref.LegacyDataDirs = []string{root, active.FilesDir}
+	pref.LegacyDataFiles = []string{active.DBPath}
 	require.NoError(t, saveDesktopPrefs(pref))
 
 	require.Error(t, cleanDesktopLegacyData())
 	require.DirExists(t, root)
 	require.FileExists(t, active.DBPath)
 	require.Equal(t, pref.LegacyDataDirs, loadDesktopPrefs().LegacyDataDirs, "refused entries stay listed")
+}
+
+func TestMigrateDesktopDataAllowsUnchangedAbsentUploadsDirectory(t *testing.T) {
+	isolateDesktopEnv(t)
+	from := configuredDataLayout(filepath.Join(t.TempDir(), "old"))
+	to := configuredDataLayout(filepath.Join(t.TempDir(), "new"))
+	to.FilesDir = from.FilesDir
+	writeFile(t, from.DBPath, "db")
+
+	_, err := migrateDesktopData(from, to)
+	require.NoError(t, err)
+	require.FileExists(t, to.DBPath)
+	require.NoDirExists(t, from.FilesDir)
+}
+
+func TestMigrateDesktopDataRecordsDefaultUploadsForCleanup(t *testing.T) {
+	isolateDesktopEnv(t)
+	from, err := defaultDataLayout()
+	require.NoError(t, err)
+	writeFile(t, from.DBPath, "db")
+	upload := filepath.Join(from.FilesDir, "kb", "upload.pdf")
+	writeFile(t, upload, "pdf")
+	to := configuredDataLayout(filepath.Join(t.TempDir(), "new"))
+
+	migrated, err := migrateDesktopData(from, to)
+	require.NoError(t, err)
+	require.Contains(t, migrated.LegacyFiles, upload)
+	require.Contains(t, migrated.LegacyDirs, from.FilesDir)
+}
+
+func TestCleanDesktopLegacyDataPreservesUnrelatedFiles(t *testing.T) {
+	isolateDesktopEnv(t)
+	sourceRoot := filepath.Join(t.TempDir(), "Documents")
+	from := desktopDataLayout{
+		Root:     sourceRoot,
+		DBPath:   filepath.Join(sourceRoot, "custom.db"),
+		FilesDir: filepath.Join(sourceRoot, "files"),
+	}
+	to := configuredDataLayout(filepath.Join(t.TempDir(), "new"))
+	writeFile(t, from.DBPath, "db")
+	writeFile(t, filepath.Join(from.FilesDir, "kb", "upload.pdf"), "pdf")
+	sentinel := filepath.Join(sourceRoot, "unrelated-notes.txt")
+	writeFile(t, sentinel, "keep me")
+
+	migrated, err := migrateDesktopData(from, to)
+	require.NoError(t, err)
+	pref := loadDesktopPrefs()
+	pref.ActiveDBPath = to.DBPath
+	pref.ActiveDBDir = to.Root
+	pref.ActiveFilesDir = to.FilesDir
+	pref.LegacyDataDirs = migrated.LegacyDirs
+	pref.LegacyDataFiles = migrated.LegacyFiles
+	pref.LegacyDataBytes = migrated.LegacyBytes
+	require.NoError(t, saveDesktopPrefs(pref))
+
+	require.NoError(t, cleanDesktopLegacyData())
+	require.FileExists(t, sentinel)
+	require.FileExists(t, to.DBPath)
+	require.NoFileExists(t, from.DBPath)
+	require.FileExists(t, filepath.Join(from.FilesDir, "kb", "upload.pdf"), "mixed-use custom upload roots are never cleaned automatically")
+	require.Empty(t, loadDesktopPrefs().LegacyDataDirs)
+}
+
+func TestApplyDesktopDataDirPreservesCustomDatabaseFilename(t *testing.T) {
+	isolateDesktopEnv(t)
+	source := filepath.Join(t.TempDir(), "source")
+	customDB := filepath.Join(source, "custom-name.db")
+	writeFile(t, customDB, "custom-db")
+	t.Setenv("DB_PATH", customDB)
+
+	layout, err := applyDesktopDataDir()
+	require.NoError(t, err)
+	require.Equal(t, customDB, layout.DBPath)
+	require.Equal(t, customDB, loadDesktopPrefs().ActiveDBPath)
+
+	target := filepath.Join(t.TempDir(), "target")
+	require.NoError(t, saveDesktopDataDirPreference(target))
+	layout, err = applyDesktopDataDir()
+	require.NoError(t, err)
+	content, err := os.ReadFile(layout.DBPath)
+	require.NoError(t, err)
+	require.Equal(t, "custom-db", string(content))
+}
+
+func TestApplyDesktopDataDirRejectsMissingSourceDatabase(t *testing.T) {
+	isolateDesktopEnv(t)
+	def, err := defaultDataLayout()
+	require.NoError(t, err)
+	writeFile(t, def.DBPath, "source-db")
+	_, err = applyDesktopDataDir()
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(def.DBPath))
+
+	target := filepath.Join(t.TempDir(), "target")
+	require.NoError(t, saveDesktopDataDirPreference(target))
+	layout, err := applyDesktopDataDir()
+	require.Error(t, err)
+	require.Equal(t, def.DBPath, layout.DBPath)
+	require.NoFileExists(t, filepath.Join(target, desktopDataDBName))
+}
+
+func TestMigrateDesktopDataResumesSidecarCopyBeforeMainDatabase(t *testing.T) {
+	isolateDesktopEnv(t)
+	from := configuredDataLayout(filepath.Join(t.TempDir(), "old"))
+	to := configuredDataLayout(filepath.Join(t.TempDir(), "new"))
+	writeFile(t, from.DBPath, "db")
+	writeFile(t, from.DBPath+"-wal", "fresh-wal")
+	writeFile(t, filepath.Join(from.FilesDir, "upload.pdf"), "pdf")
+	writeFile(t, to.DBPath+"-wal", "partial-wal")
+
+	_, err := migrateDesktopData(from, to)
+	require.NoError(t, err)
+	content, err := os.ReadFile(to.DBPath + "-wal")
+	require.NoError(t, err)
+	require.Equal(t, "fresh-wal", string(content))
+	require.FileExists(t, to.DBPath)
+}
+
+func TestMigrateDesktopDataRejectsNestedDestination(t *testing.T) {
+	isolateDesktopEnv(t)
+	from := configuredDataLayout(filepath.Join(t.TempDir(), "old"))
+	writeFile(t, from.DBPath, "db")
+	writeFile(t, filepath.Join(from.FilesDir, "upload.pdf"), "pdf")
+	to := configuredDataLayout(filepath.Join(from.FilesDir, "nested"))
+
+	_, err := migrateDesktopData(from, to)
+	require.Error(t, err)
+	require.NoFileExists(t, to.DBPath)
+}
+
+func TestCleanDesktopLegacyDataFailsClosedWhenDriveUnavailable(t *testing.T) {
+	isolateDesktopEnv(t)
+	active := configuredDataLayout(filepath.Join(t.TempDir(), "active"))
+	legacy := configuredDataLayout(filepath.Join(t.TempDir(), "legacy"))
+	writeFile(t, active.DBPath, "active")
+	writeFile(t, legacy.DBPath, "legacy")
+	pref := loadDesktopPrefs()
+	pref.ActiveDBPath = active.DBPath
+	pref.ActiveDBDir = active.Root
+	pref.ActiveFilesDir = active.FilesDir
+	pref.LegacyDataDirs = []string{legacy.Root}
+	pref.LegacyDataFiles = []string{legacy.DBPath}
+	require.NoError(t, saveDesktopPrefs(pref))
+
+	original := desktopDriveType
+	defer func() { desktopDriveType = original }()
+	desktopDriveType = func(string) (uintptr, bool) { return 1, true } // DRIVE_NO_ROOT_DIR
+	require.False(t, loadDesktopDataDirState().CanClean)
+	require.Error(t, cleanDesktopLegacyData())
+	require.FileExists(t, legacy.DBPath)
+}
+
+func TestValidateDesktopDataDirRejectsMappedNetworkDrive(t *testing.T) {
+	isolateDesktopEnv(t)
+	original := desktopDriveType
+	defer func() { desktopDriveType = original }()
+	desktopDriveType = func(string) (uintptr, bool) { return driveRemote, true }
+	target := filepath.Join(t.TempDir(), "network-library")
+	_, err := validateDesktopDataDir(target)
+	require.Error(t, err)
+	require.NoDirExists(t, target)
+}
+
+func TestDefaultDataDirLabelIgnoresActiveEnvironmentOverride(t *testing.T) {
+	isolateDesktopEnv(t)
+	def, err := platformDefaultDataLayout()
+	require.NoError(t, err)
+	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "custom", "library.db"))
+	state := loadDesktopDataDirState()
+	require.Equal(t, filepath.Dir(def.DBPath), state.DefaultDir)
+}
+
+func TestCopyLegacyDesktopDataRejectsNestedDestination(t *testing.T) {
+	isolateDesktopEnv(t)
+	source := filepath.Join(t.TempDir(), "resources", "data")
+	writeFile(t, filepath.Join(source, desktopDataDBName), "db")
+	target := filepath.Join(source, "nested", "target")
+
+	err := copyLegacyDesktopData(source, target)
+	require.Error(t, err)
+	require.NoDirExists(t, target)
+	require.NoDirExists(t, target+desktopDataCopySuffix)
+	require.FileExists(t, filepath.Join(source, desktopDataDBName))
+}
+
+func TestCopyLegacyDesktopDataPublishesVerifiedTree(t *testing.T) {
+	isolateDesktopEnv(t)
+	source := filepath.Join(t.TempDir(), "resources", "data")
+	writeFile(t, filepath.Join(source, desktopDataDBName), "db")
+	writeFile(t, filepath.Join(source, "nested", "upload.pdf"), "pdf")
+	target := filepath.Join(t.TempDir(), "target")
+
+	require.NoError(t, copyLegacyDesktopData(source, target))
+	require.NoDirExists(t, source)
+	require.FileExists(t, filepath.Join(target, desktopDataDBName))
+	require.FileExists(t, filepath.Join(target, "nested", "upload.pdf"))
+}
+
+func TestCopyLegacyDesktopDataRejectsLinksWithoutPublishingPartialTarget(t *testing.T) {
+	isolateDesktopEnv(t)
+	resources := t.TempDir()
+	source := filepath.Join(resources, "data")
+	writeFile(t, filepath.Join(source, desktopDataDBName), "db")
+	if err := os.Symlink(filepath.Join(source, desktopDataDBName), filepath.Join(source, "link")); err != nil {
+		t.Skipf("symlinks require privileges on this Windows host: %v", err)
+	}
+	target := filepath.Join(t.TempDir(), "target")
+
+	err := copyLegacyDesktopData(source, target)
+	require.Error(t, err)
+	require.NoDirExists(t, target)
+	require.NoDirExists(t, target+desktopDataCopySuffix)
+	require.FileExists(t, filepath.Join(source, desktopDataDBName))
 }
 
 func TestSameOrAncestor(t *testing.T) {

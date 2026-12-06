@@ -10,23 +10,36 @@ import (
 
 const (
 	driveRemovable = 2
+	driveFixed     = 3
 	driveRemote    = 4
 )
 
-// desktopDriveIsRemovable reports whether dir lives on a removable or network
-// volume, via GetDriveTypeW(DRIVE_REMOVABLE | DRIVE_REMOTE). Network shares are
-// already rejected when a root is picked; a USB stick is allowed, but the
-// migration leftovers are then the only copy that survives unplugging it.
-func desktopDriveIsRemovable(dir string) bool {
+// desktopDriveType is replaceable by focused Windows tests. Unknown, invalid,
+// and unavailable roots must never be treated as fixed disks.
+var desktopDriveType = func(dir string) (uintptr, bool) {
 	volume := filepath.VolumeName(dir)
 	if volume == "" {
-		return false
+		return 0, false
 	}
 	ptr, err := syscall.UTF16PtrFromString(volume + `\`)
 	if err != nil {
-		return false
+		return 0, false
 	}
 	getDriveType := syscall.NewLazyDLL("kernel32.dll").NewProc("GetDriveTypeW")
 	kind, _, _ := getDriveType.Call(uintptr(unsafe.Pointer(ptr)))
-	return kind == driveRemovable || kind == driveRemote
+	return kind, true
+}
+
+// Data may be placed on a fixed disk or deliberately on a removable disk.
+// Remote, unknown, and unavailable volumes are not valid SQLite destinations.
+func desktopDriveAllowsData(dir string) bool {
+	kind, ok := desktopDriveType(dir)
+	return ok && (kind == driveFixed || kind == driveRemovable)
+}
+
+// Cleanup is fail-closed: the active library must be positively identified as
+// accessible on a fixed disk before the old copy can be deleted.
+func desktopDriveIsFixed(dir string) bool {
+	kind, ok := desktopDriveType(dir)
+	return ok && kind == driveFixed
 }

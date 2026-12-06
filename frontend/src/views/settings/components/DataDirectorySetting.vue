@@ -17,10 +17,11 @@
         </template>
       </dl>
 
-      <p v-if="pendingRestart" class="hint">{{ $t('settings.dataDirectory.pendingRestart') }}</p>
-      <p v-if="error" class="hint hint--error">
+      <p v-if="pendingRestart" class="hint" role="status">{{ $t('settings.dataDirectory.pendingRestart') }}</p>
+      <p v-if="error" class="hint hint--error" role="alert">
         {{ $t('settings.dataDirectory.errorPrefix') }}{{ error }}
       </p>
+      <p v-if="loadError" class="hint hint--error" role="alert">{{ loadError }}</p>
 
       <div v-if="legacyDirs.length" class="legacy">
         <p class="legacy-title">
@@ -55,6 +56,22 @@
 import { computed, h, onMounted, ref } from 'vue'
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import { useI18n } from 'vue-i18n'
+import {
+  CanCleanDesktopLegacyData,
+  CleanDesktopLegacyData,
+  GetDesktopDataDir,
+  GetDesktopDataDirActive,
+  GetDesktopDataDirActiveFiles,
+  GetDesktopDataDirDefault,
+  GetDesktopDataDirError,
+  GetDesktopDataDirPendingRestart,
+  GetDesktopDataDirSupported,
+  GetDesktopLegacyDataBytes,
+  GetDesktopLegacyDataDirs,
+  HasDesktopDataDirExistingLibrary,
+  PickDesktopDataDir,
+  SetDesktopDataDir,
+} from '@/wailsjs/go/main/App'
 
 const { t } = useI18n()
 
@@ -65,70 +82,119 @@ const activeFilesDir = ref('')
 const defaultDir = ref('')
 const pendingRestart = ref(false)
 const error = ref('')
+const loadError = ref('')
 const legacyDirs = ref<string[]>([])
 const legacyBytes = ref(0)
 const canClean = ref(false)
 const picking = ref(false)
+const saving = ref(false)
 const cleaning = ref(false)
+let refreshGeneration = 0
 
-const nativeApp = () => (window as any).go?.main?.App
 const legacySize = computed(() => formatBytes(legacyBytes.value))
+const hasNativeApp = () => 'go' in window
 
 onMounted(refresh)
 
 async function refresh() {
-  const app = nativeApp()
-  if (!app?.GetDesktopDataDirSupported) return
-  try {
-    supported.value = await Promise.resolve(app.GetDesktopDataDirSupported())
-    if (!supported.value) return
-    preference.value = await Promise.resolve(app.GetDesktopDataDir())
-    activeDir.value = await Promise.resolve(app.GetDesktopDataDirActive())
-    activeFilesDir.value = await Promise.resolve(app.GetDesktopDataDirActiveFiles())
-    defaultDir.value = await Promise.resolve(app.GetDesktopDataDirDefault())
-    pendingRestart.value = await Promise.resolve(app.GetDesktopDataDirPendingRestart())
-    error.value = await Promise.resolve(app.GetDesktopDataDirError())
-    legacyDirs.value = (await Promise.resolve(app.GetDesktopLegacyDataDirs())) || []
-    legacyBytes.value = await Promise.resolve(app.GetDesktopLegacyDataBytes())
-    canClean.value = await Promise.resolve(app.CanCleanDesktopLegacyData())
-  } catch {
+  const generation = ++refreshGeneration
+  loadError.value = ''
+  if (!hasNativeApp()) {
     supported.value = false
+    return
+  }
+  try {
+    const isSupported = await GetDesktopDataDirSupported()
+    if (generation !== refreshGeneration) return
+    supported.value = isSupported
+    if (!isSupported) return
+    const [
+      newPreference,
+      newActiveDir,
+      newActiveFilesDir,
+      newDefaultDir,
+      newPendingRestart,
+      newError,
+      newLegacyDirs,
+      newLegacyBytes,
+      newCanClean,
+    ] = await Promise.all([
+      GetDesktopDataDir(),
+      GetDesktopDataDirActive(),
+      GetDesktopDataDirActiveFiles(),
+      GetDesktopDataDirDefault(),
+      GetDesktopDataDirPendingRestart(),
+      GetDesktopDataDirError(),
+      GetDesktopLegacyDataDirs(),
+      GetDesktopLegacyDataBytes(),
+      CanCleanDesktopLegacyData(),
+    ])
+    if (generation !== refreshGeneration) return
+    preference.value = newPreference
+    activeDir.value = newActiveDir
+    activeFilesDir.value = newActiveFilesDir
+    defaultDir.value = newDefaultDir
+    pendingRestart.value = newPendingRestart
+    error.value = newError
+    legacyDirs.value = newLegacyDirs || []
+    legacyBytes.value = newLegacyBytes
+    canClean.value = newCanClean
+  } catch (err) {
+    if (generation !== refreshGeneration) return
+    supported.value = true
+    loadError.value = describeFailure(t('settings.dataDirectory.loadFailed'), err)
   }
 }
 
 async function onChangeDirectory() {
-  const app = nativeApp()
-  if (!app?.PickDesktopDataDir) return
+  if (!hasNativeApp() || picking.value) return
   picking.value = true
   try {
-    const dir = await Promise.resolve(app.PickDesktopDataDir())
+    const dir = await PickDesktopDataDir()
     if (!dir) return
+    const hasExistingLibrary = await HasDesktopDataDirExistingLibrary(dir)
     const dialog = DialogPlugin.confirm({
       header: t('settings.dataDirectory.changeConfirmTitle'),
-      body: () => pathNotice(t('settings.dataDirectory.changeConfirmBody'), dir),
-      confirmBtn: { content: t('settings.dataDirectory.changeConfirmOk') },
+      body: () => pathNotice(
+        t(hasExistingLibrary
+          ? 'settings.dataDirectory.existingConfirmBody'
+          : 'settings.dataDirectory.changeConfirmBody'),
+        dir
+      ),
+      confirmBtn: {
+        content: t(hasExistingLibrary
+          ? 'settings.dataDirectory.existingConfirmOk'
+          : 'settings.dataDirectory.changeConfirmOk'),
+      },
       cancelBtn: { content: t('settings.dataDirectory.changeConfirmCancel') },
       onConfirm: async () => {
+        if (saving.value) return
+        saving.value = true
+        dialog.setConfirmLoading(true)
         try {
-          await Promise.resolve(app.SetDesktopDataDir(dir))
+          await SetDesktopDataDir(dir)
           MessagePlugin.success(t('settings.dataDirectory.saved'))
           await refresh()
         } catch (err) {
           MessagePlugin.error(describeFailure(t('settings.dataDirectory.saveFailed'), err))
         } finally {
+          saving.value = false
           dialog.destroy()
         }
       },
-      onClose: () => dialog.destroy(),
+      onClose: () => {
+        if (!saving.value) dialog.destroy()
+      },
     })
+  } catch (err) {
+    MessagePlugin.error(describeFailure(t('settings.dataDirectory.pickFailed'), err))
   } finally {
     picking.value = false
   }
 }
 
 async function onCleanLegacy() {
-  const app = nativeApp()
-  if (!app?.CleanDesktopLegacyData) return
+  if (!hasNativeApp() || cleaning.value) return
   const dialog = DialogPlugin.confirm({
     header: t('settings.dataDirectory.cleanConfirmTitle'),
     body: () => pathNotice(t('settings.dataDirectory.cleanConfirmBody'), legacyDirs.value),
@@ -136,9 +202,11 @@ async function onCleanLegacy() {
     confirmBtn: { content: t('settings.dataDirectory.cleanConfirmOk'), theme: 'danger' },
     cancelBtn: { content: t('settings.dataDirectory.cleanConfirmCancel') },
     onConfirm: async () => {
+      if (cleaning.value) return
       cleaning.value = true
+      dialog.setConfirmLoading(true)
       try {
-        await Promise.resolve(app.CleanDesktopLegacyData())
+        await CleanDesktopLegacyData()
         MessagePlugin.success(t('settings.dataDirectory.cleaned'))
         await refresh()
       } catch (err) {
@@ -148,7 +216,9 @@ async function onCleanLegacy() {
         dialog.destroy()
       }
     },
-    onClose: () => dialog.destroy(),
+    onClose: () => {
+      if (!cleaning.value) dialog.destroy()
+    },
   })
 }
 

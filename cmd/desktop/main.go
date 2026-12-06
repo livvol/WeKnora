@@ -691,12 +691,9 @@ func migrateLegacyDesktopData(resourcesDir, targetDataDir string) {
 		// (ERROR_NOT_SAME_DEVICE); fall back to a copy so a portable build on
 		// another drive does not silently start with an empty library.
 		logger.Warnf(context.Background(), "Rename failed for legacy desktop data %s -> %s: %v; falling back to copy", legacyDataDir, targetDataDir, err)
-		if copyErr := copyTree(legacyDataDir, targetDataDir); copyErr != nil {
+		if copyErr := copyLegacyDesktopData(legacyDataDir, targetDataDir); copyErr != nil {
 			logger.Warnf(context.Background(), "Failed to copy legacy desktop data from %s to %s: %v", legacyDataDir, targetDataDir, copyErr)
 			return
-		}
-		if rmErr := os.RemoveAll(legacyDataDir); rmErr != nil {
-			logger.Warnf(context.Background(), "Copied legacy desktop data to %s but failed to remove source %s: %v", targetDataDir, legacyDataDir, rmErr)
 		}
 		logger.Infof(context.Background(), "Migrated legacy desktop data to %s (copy fallback)", targetDataDir)
 		return

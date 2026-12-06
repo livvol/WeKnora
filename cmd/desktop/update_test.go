@@ -92,6 +92,19 @@ func TestReleaseChecksum(t *testing.T) {
 	require.Equal(t, digest, sum)
 }
 
+func TestReleaseChecksumRejectsNonHexDigest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz  installer.exe\n"))
+	}))
+	defer srv.Close()
+	assets := []githubAsset{
+		{Name: "installer.exe", BrowserDownloadURL: "https://example.com/installer.exe"},
+		{Name: "installer.exe.sha256", BrowserDownloadURL: srv.URL},
+	}
+	_, err := releaseChecksum(assets, "installer.exe")
+	require.Error(t, err)
+}
+
 func TestReleaseChecksumMissingSidecar(t *testing.T) {
 	assets := []githubAsset{
 		{Name: "installer.exe", BrowserDownloadURL: "https://example.com/installer.exe"},

@@ -74,6 +74,10 @@ export function GetDesktopListenPublicActive() {
   return window['go']['main']['App']['GetDesktopListenPublicActive']();
 }
 
+export function HasDesktopDataDirExistingLibrary(arg1) {
+  return window['go']['main']['App']['HasDesktopDataDirExistingLibrary'](arg1);
+}
+
 export function CanCleanDesktopLegacyData() {
   return window['go']['main']['App']['CanCleanDesktopLegacyData']();
 }

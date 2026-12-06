@@ -39,6 +39,8 @@ on:
       - "scripts/*license*.sh"
       - "scripts/git-hooks/**"
       - "scripts/test-git-hooks.sh"
+      - "scripts/sync-release.py"
+      - "scripts/test_sync_release.py"
       - "cmd/desktop/build/windows/installer/project.nsi"
       - ".github/workflows/app.yml"
   pull_request:
@@ -75,6 +77,8 @@ on:
       - "scripts/*license*.sh"
       - "scripts/git-hooks/**"
       - "scripts/test-git-hooks.sh"
+      - "scripts/sync-release.py"
+      - "scripts/test_sync_release.py"
       - "cmd/desktop/build/windows/installer/project.nsi"
       - ".github/workflows/app.yml"
   workflow_dispatch:
@@ -172,6 +176,9 @@ jobs:
 
       - name: Verify Git hook test coverage
         run: bash ./scripts/test-git-hooks.sh
+
+      - name: Test sync-and-release failure handling
+        run: python3 scripts/test_sync_release.py
 
       - name: Prepare PostgreSQL test databases
         shell: bash

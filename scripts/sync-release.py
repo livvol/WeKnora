@@ -40,7 +40,7 @@ def die(msg):
     sys.exit(1)
 
 
-def git(*args, capture=False, quiet=False):
+def git(*args, capture=False, quiet=False, check=False):
     """Run a git command.
 
     capture=True  -> return CompletedProcess with captured text output.
@@ -48,11 +48,14 @@ def git(*args, capture=False, quiet=False):
     Otherwise      -> inherit the terminal so git's own output shows.
     """
     cmd = ["git", *args]
-    if quiet:
-        return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if capture:
-        return subprocess.run(cmd, capture_output=True, text=True)
-    return subprocess.run(cmd)
+    try:
+        if quiet:
+            return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=check)
+        if capture:
+            return subprocess.run(cmd, capture_output=True, text=True, check=check)
+        return subprocess.run(cmd, check=check)
+    except subprocess.CalledProcessError as exc:
+        die(f"命令失败（exit {exc.returncode}）: {' '.join(cmd)}")
 
 
 def conflict_help():
@@ -80,11 +83,11 @@ def main():
 
     if git("remote", "get-url", UPSTREAM_REMOTE, capture=True, quiet=True).returncode != 0:
         info(f"添加 upstream remote: {UPSTREAM_URL}")
-        git("remote", "add", UPSTREAM_REMOTE, UPSTREAM_URL)
+        git("remote", "add", UPSTREAM_REMOTE, UPSTREAM_URL, check=True)
 
     # ---------- 2. 同步上游 ----------
     info(f"fetch {UPSTREAM_REMOTE} ...")
-    git("fetch", UPSTREAM_REMOTE)
+    git("fetch", UPSTREAM_REMOTE, check=True)
 
     info(f"merge {UPSTREAM_REMOTE}/{MAIN_BRANCH} -> {MAIN_BRANCH} ...")
     if git("merge", f"{UPSTREAM_REMOTE}/{MAIN_BRANCH}", "--no-edit").returncode != 0:
@@ -132,16 +135,16 @@ def main():
                 f.write(text)
 
     # ---------- 5. 提交版本变更 ----------
-    git("add", "VERSION")
+    git("add", "VERSION", check=True)
     if os.path.isfile(wails):
-        git("add", wails)
+        git("add", wails, check=True)
     if git("diff", "--cached", "--quiet", quiet=True).returncode != 0:
-        git("commit", "-m", f"chore: bump version to {new_version}")
+        git("commit", "-m", f"chore: bump version to {new_version}", check=True)
         info(f"已提交版本号变更 -> {new_version}")
 
     # ---------- 6. 推送 + 打 tag ----------
-    # 刷新 origin/main，让“待推送”列表准确（失败不阻断，push 时自然会报错）
-    git("fetch", "origin", MAIN_BRANCH, quiet=True)
+    # 刷新 origin/main，让“待推送”列表准确；失败时不能继续发布。
+    git("fetch", "origin", MAIN_BRANCH, quiet=True, check=True)
 
     info("待推送的提交:")
     git("log", "--oneline", f"origin/{MAIN_BRANCH}..HEAD")  # 失败仅显示提示，不阻断
@@ -155,11 +158,11 @@ def main():
             die("已取消")
 
     info(f"push {MAIN_BRANCH} ...")
-    git("push", "origin", MAIN_BRANCH)
+    git("push", "origin", MAIN_BRANCH, check=True)
 
     info(f"打 tag {tag} 并推送 ...")
-    git("tag", tag)
-    git("push", "origin", tag)
+    git("tag", tag, check=True)
+    git("push", "origin", tag, check=True)
 
     info("完成！已触发发版。查看: https://github.com/livvol/WeKnora/actions (Release Windows builds)")
 

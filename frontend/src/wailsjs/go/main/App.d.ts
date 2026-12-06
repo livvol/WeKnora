@@ -37,6 +37,8 @@ export function GetDesktopLegacyDataDirs():Promise<Array<string>>;
 
 export function GetDesktopListenPublicActive():Promise<boolean>;
 
+export function HasDesktopDataDirExistingLibrary(arg1:string):Promise<boolean>;
+
 export function CanCleanDesktopLegacyData():Promise<boolean>;
 
 export function CleanDesktopLegacyData():Promise<void>;

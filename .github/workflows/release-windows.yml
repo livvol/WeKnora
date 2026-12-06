@@ -4,7 +4,7 @@ name: Release Windows builds
 #   1) git tag win-v0.9.1 && git push origin win-v0.9.1
 #   2) 或 Actions → Release Windows builds → Run workflow，填同一个 tag 重跑覆盖
 #
-# 产出 4 个资产：桌面便携包 + Web CLI 包，各带一份 sha256。
+# 产出 6 个资产：桌面安装器、桌面便携包 + Web CLI 包，各带一份 sha256。
 # 前置条件：仓库 Settings → Actions → General → Workflow permissions 设为
 # "Read and write permissions"，否则 release 步骤会 403。
 #
@@ -48,7 +48,12 @@ jobs:
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
+      source: ${{ steps.meta.outputs.source }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
       - name: Resolve tag and version
         id: meta
         env:
@@ -70,9 +75,16 @@ jobs:
               ;;
           esac
           VERSION="${TAG#win-v}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            # Dispatch normally selects main, while the input names an older
+            # release. Fetch and resolve that tag so every job builds its source.
+            git fetch origin tag "${TAG}" --force
+          fi
+          SOURCE="$(git rev-parse "refs/tags/${TAG}^{commit}")"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
-          echo "Resolved ${TAG} -> ${VERSION}"
+          echo "source=${SOURCE}" >> "${GITHUB_OUTPUT}"
+          echo "Resolved ${TAG} -> ${VERSION} @ ${SOURCE}"
 
   # ── 桌面 App：便携包（exe + 运行所需资源）──
   desktop:
@@ -92,6 +104,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ needs.meta.outputs.source }}
           fetch-depth: 0
 
       - uses: actions/setup-go@v6
@@ -179,6 +192,12 @@ jobs:
           cp "$MATTN_DIR/sqlite3-binding.h" "$INCDIR/sqlite3.h"
           echo "SQLITE3H_DIR=$INCDIR" >> "$GITHUB_ENV"
           echo "provided sqlite3.h at $INCDIR"
+
+      - name: Test Windows desktop data migration and updater
+        run: |
+          set -euo pipefail
+          export CGO_CFLAGS="-I${SQLITE3H_DIR} -Wno-deprecated-declarations"
+          go test -tags "desktop,sqlite_fts5" ./cmd/desktop
 
       - name: Build desktop app and NSIS installer
         run: |
@@ -291,6 +310,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ needs.meta.outputs.source }}
           fetch-depth: 0
 
       - uses: actions/setup-go@v6
@@ -393,7 +413,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # ── 发布：4 个资产（2 个 zip + 2 个 sha256）──
+  # ── 发布：6 个资产（setup.exe + 2 个 zip + 3 个 sha256）──
   release:
     name: Publish release
     needs: [meta, desktop, cli]
@@ -402,6 +422,8 @@ jobs:
     steps:
       # 仅用于 git ls-remote 判断 tag 是否已存在
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.meta.outputs.source }}
 
       - uses: actions/download-artifact@v8
         with:
@@ -605,7 +627,7 @@ jobs:
               --title "WeKnora Lite ${TAG#win-v} (Windows)" \
               --notes-file notes.md dist/*
           else
-            gh release create "${TAG}" --target "${GITHUB_SHA}" \
+            gh release create "${TAG}" --target "${{ needs.meta.outputs.source }}" \
               --title "WeKnora Lite ${TAG#win-v} (Windows)" \
               --notes-file notes.md dist/*
           fi

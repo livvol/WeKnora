@@ -169,6 +169,12 @@ func (a *App) GetDesktopLegacyDataBytes() int64 { return loadDesktopDataDirState
 // media: the leftovers are then the only copy that survives unplugging it.
 func (a *App) CanCleanDesktopLegacyData() bool { return loadDesktopDataDirState().CanClean }
 
+// HasDesktopDataDirExistingLibrary lets the confirmation dialog distinguish a
+// copy into an empty folder from adopting an existing target database.
+func (a *App) HasDesktopDataDirExistingLibrary(dir string) bool {
+	return fileExists(configuredDataLayout(dir).DBPath)
+}
+
 // SetDesktopDataDir validates and saves the new root. Validation creates the
 // folder and proves it is writable; the copy itself runs on the next start.
 func (a *App) SetDesktopDataDir(dir string) error { return saveDesktopDataDirPreference(dir) }
@@ -179,7 +185,7 @@ func (a *App) PickDesktopDataDir() (string, error) {
 	return a.pickDirectory("Select Data Directory")
 }
 
-// CleanDesktopLegacyData deletes the directories left behind by a migration.
+// CleanDesktopLegacyData deletes only files recorded by a migration manifest.
 // Every path is re-checked against the active data and the program directory.
 func (a *App) CleanDesktopLegacyData() error { return cleanDesktopLegacyData() }
 
