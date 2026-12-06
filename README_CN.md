@@ -38,6 +38,15 @@
   <a href="https://trendshift.io/repositories/15289"><img src="https://trendshift.io/api/badge/repositories/15289" alt="Tencent/WeKnora | Trendshift" width="220" height="48"/></a>
 </p>
 
+> [!NOTE]
+> **关于本仓库**：这是 [Tencent/WeKnora](https://github.com/Tencent/WeKnora) 的个人 fork，目的是为 **Windows 用户提供开箱即用的桌面版与 Web CLI 发行包**（上游官方暂不发布 Windows 安装包）。
+>
+> - **桌面安装版**：按用户安装、免管理员、支持应用内自动更新
+> - **桌面绿色版**：解压即用
+> - **Web CLI 版**：单二进制 + 浏览器访问
+>
+> 下载见 [Releases](https://github.com/livvol/WeKnora/releases)；发版方式见下文「Windows 发版」。
+
 ## 项目介绍
 
 **[WeKnora（维娜拉）](https://weknora.weixin.qq.com)** 是一款开源的、基于大语言模型（LLM）的知识管理框架，面向企业级文档理解、语义检索与智能推理场景。它把团队分散的文档汇集起来，用于检索、推理，并随资料更新持续维护。
@@ -153,7 +162,7 @@ docker compose up -d    # 用新镜像重建容器
 | **Docker Compose** | 上面的标准部署，功能完整，多服务 |
 | **Kubernetes (Helm)** | 生产集群；Chart 位于 [`helm/`](./helm) |
 | **Lite 单二进制** | 本机或低资源环境，零外部依赖（SQLite + 内存队列）；与标准版的差异见 [Lite 与标准版区别](./docs/LITE.md) |
-| **桌面应用** | 带图形界面的 Lite 运行时，免登录启动，macOS 上提供本机沙箱；尚未提供安装包，需自行构建 |
+| **桌面应用** | 带图形界面的 Lite 运行时，免登录启动，macOS 上提供本机沙箱。本 fork 额外发布 Windows 包（按用户安装的 NSIS 安装器 + 绿色版 ZIP）与 Web CLI，见 [Releases](https://github.com/livvol/WeKnora/releases) |
 
 全部部署形态、硬件要求与常见拓扑见[安装部署](https://weknora.weixin.qq.com/docs/01-getting-started/02-installation)。
 
@@ -413,6 +422,19 @@ make dev-frontend   # 启动前端（新终端）
 详细说明见[开发环境快速入门](https://weknora.weixin.qq.com/docs/06-development/01-dev-guide)。
 
 文档站与产品主页的源码位于 [`website-docs/`](./website-docs/README.md)。使用 Node.js 24 运行 `cd website-docs && npm run setup && npm run build && npm run preview` 即可同时预览两者；统一的静态产物在 `/` 提供主页、在 `/docs/` 提供文档。Nginx 与 Docker 部署方式见该目录的 README。
+
+### Windows 发版（fork）
+
+本 fork 通过 GitHub Actions 发布 Windows 桌面版。同步上游并打一个 release：
+
+```bash
+python scripts/sync-release.py [<版本号>] [-y]
+```
+
+- 合并上游 `main`、写入 `VERSION`、打 `win-v<版本号>` tag 触发 [`.github/workflows/release-windows.yml`](./.github/workflows/release-windows.yml)。
+- 版本号必须是纯数字 `x.y.z`，且与仓库 `VERSION` 文件一致。
+- 产物：按用户安装的 NSIS 安装器 + 绿色版 ZIP（桌面），以及 Web CLI ZIP。
+- 同版本重发：到 Actions 页手动运行该 workflow（会用 `--clobber` 覆盖资产）。
 
 ## 贡献指南
 

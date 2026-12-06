@@ -38,6 +38,15 @@
   <a href="https://trendshift.io/repositories/15289"><img src="https://trendshift.io/api/badge/repositories/15289" alt="Tencent/WeKnora | Trendshift" width="220" height="48"/></a>
 </p>
 
+> [!NOTE]
+> **About this fork**: a personal fork of [Tencent/WeKnora](https://github.com/Tencent/WeKnora) whose purpose is to ship **out-of-the-box Windows desktop and Web CLI releases** (upstream does not publish a Windows installer yet).
+>
+> - **Desktop installer**: per-user, no admin rights, in-app auto-update
+> - **Desktop portable**: unzip and run
+> - **Web CLI**: single binary + browser
+>
+> Download from [Releases](https://github.com/livvol/WeKnora/releases); see "Windows release (fork)" below for how releases are cut.
+
 ## Overview
 
 [WeKnora](https://weknora.weixin.qq.com) is an open-source, LLM-powered knowledge framework for enterprise document understanding, semantic retrieval and reasoning. It brings a team's documents together so they can be searched, reasoned over and kept up to date.
@@ -153,7 +162,7 @@ docker compose up -d    # Recreate containers with new images
 | **Docker Compose** | The standard deployment above: all features, multiple services |
 | **Kubernetes (Helm)** | Production clusters; the chart is in [`helm/`](./helm) |
 | **Lite single binary** | Local or low-resource use with no external dependencies (SQLite + in-memory queue); see [Lite vs. standard](./docs/LITE.md) |
-| **Desktop app** | The Lite runtime with a GUI, login-free start and a macOS host sandbox; no installer is published yet, so build it from source |
+| **Desktop app** | The Lite runtime with a GUI, login-free start and a macOS host sandbox. This fork publishes Windows packages (per-user NSIS installer + portable ZIP) and a Web CLI — see [Releases](https://github.com/livvol/WeKnora/releases) |
 
 All options, hardware requirements and deployment topologies: [Installation guide](https://weknora.weixin.qq.com/docs/01-getting-started/02-installation).
 
@@ -413,6 +422,19 @@ make dev-frontend   # Start frontend (new terminal)
 See the [Development guide](https://weknora.weixin.qq.com/docs/06-development/01-dev-guide) for details.
 
 The documentation site and product homepage are built from [`website-docs/`](./website-docs/README.md). With Node.js 24, run `cd website-docs && npm run setup && npm run build && npm run preview` to preview both together; the unified static output serves the homepage at `/` and documentation at `/docs/`. See the directory's README for Nginx and Docker deployment.
+
+### Windows release (fork)
+
+This fork publishes Windows desktop builds via GitHub Actions. To sync upstream and cut a release:
+
+```bash
+python scripts/sync-release.py [<version>] [-y]
+```
+
+- Merges upstream `main`, writes `VERSION`, and tags `win-v<version>` to trigger [`.github/workflows/release-windows.yml`](./.github/workflows/release-windows.yml).
+- The version must be numeric `x.y.z` and match the repo `VERSION` file.
+- Artifacts: per-user NSIS installer + portable ZIP (desktop), and a Web CLI ZIP.
+- Same-version re-release: run the workflow manually from the Actions tab (it overwrites assets with `--clobber`).
 
 ## Contributing
 
