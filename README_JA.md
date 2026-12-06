@@ -38,6 +38,11 @@
   <a href="https://trendshift.io/repositories/15289"><img src="https://trendshift.io/api/badge/repositories/15289" alt="Tencent/WeKnora | Trendshift" width="220" height="48"/></a>
 </p>
 
+> [!NOTE]
+> **このリポジトリについて**: [Tencent/WeKnora](https://github.com/Tencent/WeKnora) の個人フォークです。Windows 向けのすぐ使える配布物（デスクトップ版インストーラー、デスクトップ版ポータブル、Web CLI 版）を出すことを目的としています。上流はまだ Windows 用インストーラーを公開していません。
+>
+> ダウンロードは [Releases](https://github.com/livvol/WeKnora/releases) から。本フォークの変更点と、上流を取り込む際に衝突しやすいファイルは [FORK_CHANGES.md](./FORK_CHANGES.md)（中国語）にまとめています。
+
 ## プロジェクト紹介
 
 **[WeKnora（ウィーノラ）](https://weknora.weixin.qq.com)** は、大規模言語モデル（LLM）をベースとしたオープンソースのナレッジフレームワークで、エンタープライズ向けの文書理解、セマンティック検索、推論に対応します。チームに散在する文書を集約し、検索・推論に使えるようにし、資料の更新に合わせて維持します。
@@ -153,7 +158,7 @@ docker compose up -d    # 新しいイメージでコンテナを再作成
 | **Docker Compose** | 上記の標準デプロイ。全機能、複数サービス構成 |
 | **Kubernetes (Helm)** | 本番クラスター。Chart は [`helm/`](./helm) にあります |
 | **Lite シングルバイナリ** | ローカルや低リソース環境向け、外部依存なし（SQLite + インメモリキュー）。標準版との違いは [Lite と標準版の違い](./docs/LITE.md)（中国語） |
-| **デスクトップアプリ** | GUI 付きの Lite ランタイム。ログイン不要で起動し、macOS ではホストサンドボックスを提供。インストーラーは未公開のため、ソースからビルドしてください |
+| **デスクトップアプリ** | GUI 付きの Lite ランタイム。ログイン不要で起動し、macOS ではホストサンドボックスを提供。本フォークは Windows 向けパッケージ（ユーザー単位の NSIS インストーラーとポータブル ZIP）と Web CLI を [Releases](https://github.com/livvol/WeKnora/releases) で配布しています |
 
 すべてのデプロイ形態、ハードウェア要件、構成例は[インストールガイド](https://weknora.weixin.qq.com/docs/01-getting-started/02-installation)を参照してください。
 

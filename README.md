@@ -46,6 +46,8 @@
 > - **Web CLI**: single binary + browser
 >
 > Download from [Releases](https://github.com/livvol/WeKnora/releases); see "Windows release (fork)" below for how releases are cut.
+>
+> Every change this fork carries, and the files that conflict on an upstream merge, is listed in [FORK_CHANGES.md](./FORK_CHANGES.md) (Chinese).
 
 ## Overview
 
@@ -425,14 +427,15 @@ The documentation site and product homepage are built from [`website-docs/`](./w
 
 ### Windows release (fork)
 
-This fork publishes Windows desktop builds via GitHub Actions. To sync upstream and cut a release:
+This fork publishes Windows desktop builds via GitHub Actions. Run the script on `main` with a clean working tree:
 
 ```bash
 python scripts/sync-release.py [<version>] [-y]
 ```
 
-- Merges upstream `main`, writes `VERSION`, and tags `win-v<version>` to trigger [`.github/workflows/release-windows.yml`](./.github/workflows/release-windows.yml).
-- The version must be numeric `x.y.z` and match the repo `VERSION` file.
+- Merges `upstream/main` into `main`. A conflict pauses the script: resolve it, commit, then re-run.
+- Writes `VERSION` when you pass a version, otherwise reuses the existing one. CI rejects a version that is not numeric `x.y.z` or does not match `VERSION`.
+- Commits the version bump, pushes `main`, then tags `win-v<version>` and pushes the tag, which triggers [`.github/workflows/release-windows.yml`](./.github/workflows/release-windows.yml).
 - Artifacts: per-user NSIS installer + portable ZIP (desktop), and a Web CLI ZIP.
 - Same-version re-release: run the workflow manually from the Actions tab (it overwrites assets with `--clobber`).
 

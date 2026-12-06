@@ -600,10 +600,12 @@ jobs:
 
           与 .sha256 文件第一列比对，一致再运行。
 
-          ### 数据位置
+          ### 默认数据位置
 
           - SQLite 数据库：%LOCALAPPDATA%\WeKnora Lite\data\weknora.db
           - 上传的原始文件：%USERPROFILE%\.weknora\data\files
+          - 系统盘空间不够时，可在「设置 → 通用 → 数据目录」把整个库迁到其他磁盘：
+            重启后复制，确认新位置正常后可一键清理旧目录。
 
           ### 已知限制
 

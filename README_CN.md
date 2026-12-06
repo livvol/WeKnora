@@ -46,6 +46,8 @@
 > - **Web CLI 版**：单二进制 + 浏览器访问
 >
 > 下载见 [Releases](https://github.com/livvol/WeKnora/releases)；发版方式见下文「Windows 发版」。
+>
+> 本 fork 的逐项改动、上游合并冲突热点见 [FORK_CHANGES.md](./FORK_CHANGES.md)。
 
 ## 项目介绍
 
@@ -425,14 +427,15 @@ make dev-frontend   # 启动前端（新终端）
 
 ### Windows 发版（fork）
 
-本 fork 通过 GitHub Actions 发布 Windows 桌面版。同步上游并打一个 release：
+本 fork 通过 GitHub Actions 发布 Windows 桌面版。请在 `main` 分支、工作区干净时运行：
 
 ```bash
 python scripts/sync-release.py [<版本号>] [-y]
 ```
 
-- 合并上游 `main`、写入 `VERSION`、打 `win-v<版本号>` tag 触发 [`.github/workflows/release-windows.yml`](./.github/workflows/release-windows.yml)。
-- 版本号必须是纯数字 `x.y.z`，且与仓库 `VERSION` 文件一致。
+- 先合并 `upstream/main` 到 `main`。有冲突时脚本会停下，解决并 commit 后重跑即可继续。
+- 带版本号参数时写入 `VERSION`，不带参数则沿用现有 `VERSION`。版本号必须是纯数字 `x.y.z` 且与 `VERSION` 一致，否则 CI 会拦。
+- 提交版本号变更、推送 `main`、打 `win-v<版本号>` tag 并推送，触发 [`.github/workflows/release-windows.yml`](./.github/workflows/release-windows.yml)。
 - 产物：按用户安装的 NSIS 安装器 + 绿色版 ZIP（桌面），以及 Web CLI ZIP。
 - 同版本重发：到 Actions 页手动运行该 workflow（会用 `--clobber` 覆盖资产）。
 
