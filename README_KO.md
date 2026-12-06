@@ -41,7 +41,7 @@
 > [!NOTE]
 > **이 저장소에 대해**: [Tencent/WeKnora](https://github.com/Tencent/WeKnora)의 개인 포크입니다. Windows용으로 바로 쓸 수 있는 배포물(데스크톱 설치 프로그램, 데스크톱 포터블, Web CLI)을 제공하는 것이 목적입니다. 업스트림은 아직 Windows용 설치 파일을 배포하지 않습니다.
 >
-> 내려받기는 [Releases](https://github.com/livvol/WeKnora/releases)에서. 이 포크의 변경 사항과 업스트림을 합칠 때 충돌하기 쉬운 파일은 [FORK_CHANGES.md](./FORK_CHANGES.md)(중국어)에 정리해 두었습니다.
+> 내려받기는 [Releases](https://github.com/livvol/WeKnora-win/releases)에서. 이 포크의 변경 사항과 업스트림을 합칠 때 충돌하기 쉬운 파일은 [FORK_CHANGES.md](./FORK_CHANGES.md)(중국어)에 정리해 두었습니다.
 
 ## 개요
 
@@ -168,7 +168,7 @@ docker compose up -d    # 새 이미지로 컨테이너 재생성
 | **Docker Compose** | 위의 표준 배포. 전체 기능, 다중 서비스 구성 |
 | **Kubernetes (Helm)** | 운영 클러스터. Chart는 [`helm/`](./helm)에 있습니다 |
 | **Lite 단일 바이너리** | 로컬 또는 저사양 환경, 외부 의존성 없음(SQLite + 인메모리 큐). 표준판과의 차이는 [Lite와 표준판 비교](./docs/LITE.md)(중국어) |
-| **데스크톱 앱** | GUI가 있는 Lite 런타임. 로그인 없이 시작하며 macOS에서는 호스트 샌드박스를 제공. 이 포크는 Windows용 패키지(사용자 단위 NSIS 설치 프로그램 + 포터블 ZIP)와 Web CLI를 [Releases](https://github.com/livvol/WeKnora/releases)에서 배포합니다 |
+| **데스크톱 앱** | GUI가 있는 Lite 런타임. 로그인 없이 시작하며 macOS에서는 호스트 샌드박스를 제공. 이 포크는 Windows용 패키지(사용자 단위 NSIS 설치 프로그램 + 포터블 ZIP)와 Web CLI를 [Releases](https://github.com/livvol/WeKnora-win/releases)에서 배포합니다 |
 
 모든 배포 형태, 하드웨어 요구 사항, 배포 토폴로지는 [설치 가이드](https://weknora.weixin.qq.com/docs/01-getting-started/02-installation)를 참고하세요.
 

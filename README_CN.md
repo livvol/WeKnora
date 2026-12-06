@@ -45,7 +45,7 @@
 > - **桌面绿色版**：解压即用
 > - **Web CLI 版**：单二进制 + 浏览器访问
 >
-> 下载见 [Releases](https://github.com/livvol/WeKnora/releases)；发版方式见下文「Windows 发版」。
+> 下载见 [Releases](https://github.com/livvol/WeKnora-win/releases)；发版方式见下文「Windows 发版」。
 >
 > 本 fork 的逐项改动、上游合并冲突热点见 [FORK_CHANGES.md](./FORK_CHANGES.md)。
 
@@ -164,7 +164,7 @@ docker compose up -d    # 用新镜像重建容器
 | **Docker Compose** | 上面的标准部署，功能完整，多服务 |
 | **Kubernetes (Helm)** | 生产集群；Chart 位于 [`helm/`](./helm) |
 | **Lite 单二进制** | 本机或低资源环境，零外部依赖（SQLite + 内存队列）；与标准版的差异见 [Lite 与标准版区别](./docs/LITE.md) |
-| **桌面应用** | 带图形界面的 Lite 运行时，免登录启动，macOS 上提供本机沙箱。本 fork 额外发布 Windows 包（按用户安装的 NSIS 安装器 + 绿色版 ZIP）与 Web CLI，见 [Releases](https://github.com/livvol/WeKnora/releases) |
+| **桌面应用** | 带图形界面的 Lite 运行时，免登录启动，macOS 上提供本机沙箱。本 fork 额外发布 Windows 包（按用户安装的 NSIS 安装器 + 绿色版 ZIP）与 Web CLI，见 [Releases](https://github.com/livvol/WeKnora-win/releases) |
 
 全部部署形态、硬件要求与常见拓扑见[安装部署](https://weknora.weixin.qq.com/docs/01-getting-started/02-installation)。
 

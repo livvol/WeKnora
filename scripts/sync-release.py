@@ -164,7 +164,7 @@ def main():
     git("tag", tag, check=True)
     git("push", "origin", tag, check=True)
 
-    info("完成！已触发发版。查看: https://github.com/livvol/WeKnora/actions (Release Windows builds)")
+    info("完成！已触发发版。查看: https://github.com/livvol/WeKnora-win/actions (Release Windows builds)")
 
 
 if __name__ == "__main__":

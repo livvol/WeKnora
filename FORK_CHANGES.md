@@ -1,6 +1,6 @@
 # 本仓库的客制化改动
 
-本仓库是 [Tencent/WeKnora](https://github.com/Tencent/WeKnora) 的个人 fork：`livvol/WeKnora`。
+本仓库是 [Tencent/WeKnora](https://github.com/Tencent/WeKnora) 的个人 fork：`livvol/WeKnora-win`。
 目标只有一个，给 Windows 用户提供可以直接用的发行包（桌面安装版、桌面绿色版、Web CLI 版）。
 上游 `release-lite.yml` 的 Windows 构建只有 `workflow_dispatch`，官方 NSIS 模板也只装 exe 和 license，
 装完是白窗口，所以 fork 侧的改动集中在「让 Windows 上能装、能跑、能升级」。
