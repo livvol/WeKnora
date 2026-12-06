@@ -356,6 +356,20 @@ test('DingTalk configuration and sync failures remain localized after pruning', 
   }
 })
 
+test('desktop data directory rejection codes are localized and survive pruning', () => {
+  const codes = [
+    'required', 'notAbsolute', 'networkShare', 'wholeDrive',
+    'programDir', 'alreadyDefault', 'driveType',
+  ]
+  for (const code of codes) {
+    const key = `settings.dataDirectory.errors.${code}`
+    assert.ok(referencedKeys.has(key), `pruning would remove ${key}`)
+    for (const [locale, bundle] of Object.entries(LOCALE_BUNDLES)) {
+      assert.equal(typeof getLocaleValueAtPath(bundle, key), 'string', `${locale}: missing ${key}`)
+    }
+  }
+})
+
 test('datasource ingest sync error codes are localized across all locales and survive pruning', () => {
   const keys = [
     'syncError.ingest_failed',

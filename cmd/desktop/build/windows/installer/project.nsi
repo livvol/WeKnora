@@ -141,8 +141,9 @@ Section
     !insertmacro wails.associateCustomProtocols
 
     !insertmacro wails.writeUninstaller
-    ; wails 模板把卸载信息写到 HKLM，但我们是按用户安装（免管理员），HKLM 写入会
-    ; 被静默拒绝，导致「设置 → 应用」里看不到卸载项。这里补写一份到 HKCU。
+    ; The wails template writes the uninstall entry to HKLM. This installer runs
+    ; per-user (no elevation), so that write is silently rejected and the app
+    ; never appears in Settings > Apps. Mirror the entry into HKCU.
     SetRegView 64
     WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${INFO_COMPANYNAME}"
     WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${INFO_PRODUCTNAME}"
@@ -153,7 +154,7 @@ Section
     ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
     IntFmt $0 "0x%08X" $0
     WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
-    ; 记录安装目录，供下次 /S 静默升级装回同一目录。
+    ; Record the install directory so the next silent /S update reinstalls here.
     WriteRegStr HKCU "Software\${INFO_PRODUCTNAME}" "InstallLocation" "$INSTDIR"
 SectionEnd
 

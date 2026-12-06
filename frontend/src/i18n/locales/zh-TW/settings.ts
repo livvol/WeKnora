@@ -1367,16 +1367,16 @@ export default {
     dataDirectory: {
       title: '資料目錄',
       description: '資料庫和上傳的檔案預設放在系統碟上。如果系統碟空間不足，可以把整個知識庫換到其他磁碟：重新啟動後會自動複製過去，舊資料會保留到您確認刪除為止。',
-      database: '資料庫',
-      files: '上傳檔案',
+      database: '資料庫目錄',
+      files: '上傳檔案目錄',
       newDirectory: '新目錄',
       defaultLabel: '預設目錄',
-      pendingRestart: '已儲存新目錄，重新啟動應用程式後才會複製資料。',
+      pendingRestart: '重新啟動應用程式後會把資料複製到新目錄。',
       errorPrefix: '目前仍在原目錄執行：',
       change: '變更目錄…',
       changeConfirmTitle: '更換資料目錄',
       changeConfirmBody: '重新啟動應用程式後，目前的資料庫和上傳檔案會複製到下面的目錄。舊資料會保留，確認新目錄運作正常後可以在設定裡刪除。',
-      existingConfirmBody: '該目錄已包含 WeKnora 資料庫。繼續後會在重新啟動時開啟這個現有知識庫，目前資料庫不會被複製或覆蓋。',
+      existingConfirmBody: '該目錄已包含 WeKnora 資料庫。繼續後會在重新啟動時開啟這個現有知識庫，目前資料庫不會被複製或覆蓋。目標目錄沒有 files 目錄時，會補入目前的上傳檔案。',
       changeConfirmOk: '儲存',
       existingConfirmOk: '開啟現有知識庫',
       changeConfirmCancel: '取消',
@@ -1393,7 +1393,16 @@ export default {
       cleanConfirmCancel: '取消',
       cleaned: '舊資料已刪除',
       cleanFailed: '刪除舊資料失敗',
-      removableNote: '資料目錄在可移除磁碟上，為確保安全不會自動提供清理，請自行確認後刪除舊目錄。'
+      removableNote: '資料目錄在可移除磁碟上，所以這裡不提供清理：磁碟一旦移除，舊資料可能就是唯一的一份。確認新位置穩定後請自行刪除舊目錄。',
+      errors: {
+        required: '請選擇一個目錄。',
+        notAbsolute: '目錄必須是絕對路徑。',
+        networkShare: '不支援網路共享路徑，資料庫需要放在本機磁碟上。',
+        wholeDrive: '請選擇資料夾，不要直接選整個磁碟。',
+        programDir: '程式目錄及其上層目錄不能存放資料，解除安裝時會一併刪除。',
+        alreadyDefault: '這已經是預設資料目錄。',
+        driveType: '目錄必須位於本機固定磁碟或可移除磁碟。'
+      }
     },
   }
 }

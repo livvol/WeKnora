@@ -93,6 +93,11 @@ const EXTRA_PREFIXES = [
   'contextualGuide.agentList.steps.',
   'contextualGuide.agentCreate.steps.',
   'datasource.syncError.',
+  // A rejected data directory comes back from the Wails binding as a short code
+  // (settings.dataDirectory.errors.<code>) so the settings page can translate
+  // it; a new check in desktop_datadir.go must stay translated without asking
+  // the audit to know about it.
+  'settings.dataDirectory.errors.',
   'kbSettings.parser.engines.',
   'model.editor.description.',
   'integrations.tabs.',

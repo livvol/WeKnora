@@ -67,6 +67,32 @@ func TestValidateDesktopDataDirRejectsUnusablePaths(t *testing.T) {
 	}
 }
 
+func TestValidateDesktopDataDirReturnsTranslatableCodes(t *testing.T) {
+	isolateDesktopEnv(t)
+	def, err := defaultDataLayout()
+	require.NoError(t, err)
+
+	cases := []struct {
+		name string
+		dir  string
+	}{
+		{"notAbsolute", "data"},
+		{"wholeDrive", filepath.VolumeName(t.TempDir()) + string(filepath.Separator)},
+		{"networkShare", `\\server\share\weknora`},
+		{"alreadyDefault", def.Root},
+		{"programDir", desktopProgramDir()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := validateDesktopDataDir(tc.dir)
+			require.Error(t, err)
+			// The settings page looks this string up as a translation key, so the
+			// code must stay stable.
+			require.Equal(t, tc.name, err.Error())
+		})
+	}
+}
+
 func TestValidateDesktopDataDirCreatesTheFolder(t *testing.T) {
 	isolateDesktopEnv(t)
 	target := filepath.Join(t.TempDir(), "library")
@@ -416,6 +442,7 @@ func TestValidateDesktopDataDirRejectsMappedNetworkDrive(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "network-library")
 	_, err := validateDesktopDataDir(target)
 	require.Error(t, err)
+	require.Equal(t, "driveType", err.Error())
 	require.NoDirExists(t, target)
 }
 

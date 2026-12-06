@@ -1367,16 +1367,16 @@ export default {
     dataDirectory: {
       title: '데이터 디렉터리',
       description: '데이터베이스와 업로드한 파일은 기본으로 시스템 드라이브에 저장됩니다. 공간이 부족하면 라이브러리 전체를 다른 드라이브로 옮길 수 있습니다. 다시 시작하면 복사되며, 이전 데이터는 삭제할 때까지 남습니다.',
-      database: '데이터베이스',
-      files: '업로드 파일',
+      database: '데이터베이스 디렉터리',
+      files: '업로드 파일 디렉터리',
       newDirectory: '새 디렉터리',
-      defaultLabel: '기본',
-      pendingRestart: '저장했습니다. 다음 시작 후에 데이터를 복사합니다.',
+      defaultLabel: '기본 디렉터리',
+      pendingRestart: '다시 시작할 때 데이터를 새 디렉터리로 복사합니다.',
       errorPrefix: '이전 디렉터리에서 실행 중입니다: ',
       change: '디렉터리 변경…',
       changeConfirmTitle: '데이터 디렉터리 변경',
       changeConfirmBody: '다시 시작하면 현재 데이터베이스와 업로드 파일이 아래 디렉터리로 복사됩니다. 이전 데이터는 남아 있으므로 새 위치가 정상인지 확인한 뒤 삭제할 수 있습니다.',
-      existingConfirmBody: '이 디렉터리에 이미 WeKnora 데이터베이스가 있습니다. 계속하면 다시 시작한 후 기존 라이브러리를 열며, 현재 데이터베이스는 복사되거나 덮어써지지 않습니다.',
+      existingConfirmBody: '이 디렉터리에 이미 WeKnora 데이터베이스가 있습니다. 계속하면 다시 시작한 후 기존 라이브러리를 열며, 현재 데이터베이스는 복사되거나 덮어써지지 않습니다. 대상에 files 디렉터리가 없을 때만 현재 업로드 파일이 함께 복사됩니다.',
       changeConfirmOk: '저장',
       existingConfirmOk: '기존 라이브러리 열기',
       changeConfirmCancel: '취소',
@@ -1393,7 +1393,16 @@ export default {
       cleanConfirmCancel: '취소',
       cleaned: '이전 데이터를 삭제했습니다',
       cleanFailed: '이전 데이터를 삭제하지 못했습니다',
-      removableNote: '데이터 디렉터리가 이동식 미디어에 있어 안전을 위해 정리를 제공하지 않습니다. 새 위치가 안정적인지 확인한 뒤 직접 삭제하세요.'
+      removableNote: '데이터 디렉터리가 이동식 미디어에 있어 정리를 제공하지 않습니다. 드라이브를 분리하면 이전 복사본만 남을 수 있습니다. 새 위치가 안정적인 뒤 직접 삭제하세요.',
+      errors: {
+        required: '디렉터리를 선택하세요.',
+        notAbsolute: '디렉터리는 절대 경로여야 합니다.',
+        networkShare: '네트워크 공유는 지원하지 않습니다. 데이터베이스는 로컬 디스크에 있어야 합니다.',
+        wholeDrive: '드라이브 전체가 아니라 폴더를 선택하세요.',
+        programDir: '프로그램 디렉터리와 상위 디렉터리에는 데이터를 둘 수 없습니다. 제거할 때 함께 삭제됩니다.',
+        alreadyDefault: '이미 기본 데이터 디렉터리입니다.',
+        driveType: '디렉터리는 고정 디스크나 이동식 디스크에 있어야 합니다.'
+      }
     },
   }
 }

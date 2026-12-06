@@ -845,16 +845,16 @@ export default {
     dataDirectory: {
       title: 'Data directory',
       description: 'The database and uploaded files live on the system drive by default. If that drive runs short on space, move the whole library to another disk: a restart copies it over, and the old copy stays until you delete it.',
-      database: 'Database',
-      files: 'Uploaded files',
+      database: 'Database directory',
+      files: 'Uploads directory',
       newDirectory: 'New directory',
-      defaultLabel: 'Default',
-      pendingRestart: 'Saved. The library is copied after the next restart.',
+      defaultLabel: 'Default directory',
+      pendingRestart: 'The library is copied to the new directory at the next restart.',
       errorPrefix: 'Still running from the previous directory: ',
       change: 'Change directory…',
       changeConfirmTitle: 'Change data directory',
       changeConfirmBody: 'After a restart, the current database and uploaded files are copied to the directory below. The old copy is kept so you can delete it once the new location works.',
-      existingConfirmBody: 'This directory already contains a WeKnora database. Continuing opens that existing library after restart; the current database is not copied or overwritten.',
+      existingConfirmBody: 'This directory already contains a WeKnora database. Continuing opens that existing library after restart; the current database is not copied or overwritten. The uploaded files are copied in only when the target has no files folder.',
       changeConfirmOk: 'Save',
       existingConfirmOk: 'Open existing library',
       changeConfirmCancel: 'Cancel',
@@ -871,7 +871,16 @@ export default {
       cleanConfirmCancel: 'Cancel',
       cleaned: 'Old data deleted',
       cleanFailed: 'Failed to delete old data',
-      removableNote: 'The data directory is on removable media, so the old copy is kept for safety. Delete it yourself once you are sure the new location is stable.'
+      removableNote: 'The data directory is on removable media, so cleanup is not offered: if the drive is unplugged, the old copy may be the only one left. Delete it yourself once you are sure the new location is stable.',
+      errors: {
+        required: 'Choose a directory.',
+        notAbsolute: 'The directory must be an absolute path.',
+        networkShare: 'Network shares are not supported: the database needs a local disk.',
+        wholeDrive: 'Pick a folder, not a whole drive.',
+        programDir: 'The program directory and its parents cannot hold the data: the uninstaller deletes them.',
+        alreadyDefault: 'This is already the default data directory.',
+        driveType: 'The directory must be on a fixed or removable local disk.'
+      }
     },
   },
   webSearchSettings: {

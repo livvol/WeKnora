@@ -1367,16 +1367,16 @@ export default {
     dataDirectory: {
       title: '数据目录',
       description: '数据库和上传的文件默认放在系统盘上。如果系统盘空间不够，可以把整个知识库换到别的磁盘：重启后会自动复制过去，旧数据会保留到你确认删除为止。',
-      database: '数据库',
-      files: '上传文件',
+      database: '数据库目录',
+      files: '上传文件目录',
       newDirectory: '新目录',
       defaultLabel: '默认目录',
-      pendingRestart: '已保存新目录，重启应用后才会复制数据。',
+      pendingRestart: '重启应用后会把数据复制到新目录。',
       errorPrefix: '当前仍在原目录运行：',
       change: '更改目录…',
       changeConfirmTitle: '更换数据目录',
       changeConfirmBody: '重启应用后，当前的数据库和上传文件会复制到下面的目录。旧数据会保留，确认新目录工作正常后可以在设置里删除。',
-      existingConfirmBody: '该目录已包含 WeKnora 数据库。继续后将在重启时打开这个现有知识库，当前数据库不会被复制或覆盖。',
+      existingConfirmBody: '该目录已包含 WeKnora 数据库。继续后将在重启时打开这个现有知识库，当前数据库不会被复制或覆盖。目标目录没有 files 目录时，会补入当前的上传文件。',
       changeConfirmOk: '保存',
       existingConfirmOk: '打开现有知识库',
       changeConfirmCancel: '取消',
@@ -1393,7 +1393,16 @@ export default {
       cleanConfirmCancel: '取消',
       cleaned: '旧数据已删除',
       cleanFailed: '删除旧数据失败',
-      removableNote: '数据目录在可移动磁盘上，为保证安全不会自动提供清理，请自行确认后删除旧目录。'
+      removableNote: '数据目录在可移动磁盘上，所以这里不提供清理：磁盘一旦拔掉，旧数据可能就是唯一的一份。确认新位置稳定后请自行删除旧目录。',
+      errors: {
+        required: '请选择一个目录。',
+        notAbsolute: '目录必须是绝对路径。',
+        networkShare: '不支持网络共享路径，数据库需要放在本地磁盘上。',
+        wholeDrive: '请选择文件夹，不要直接选整个磁盘。',
+        programDir: '程序目录及其上级目录不能存放数据，卸载时会一并删除。',
+        alreadyDefault: '这已经是默认数据目录。',
+        driveType: '目录必须位于本地固定磁盘或可移动磁盘。'
+      }
     },
   }
 }

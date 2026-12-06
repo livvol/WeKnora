@@ -576,36 +576,56 @@ func loadDesktopDataDirState() (desktopDataDirState, error) {
 	return state, nil
 }
 
+// dataDirError is a rejection the settings page can translate. Its text is the
+// code, not a sentence: the UI maps the code to the current language and falls
+// back to the code only when it does not know it, so a new check stays visible
+// instead of silently showing the wrong reason.
+type dataDirError string
+
+func (e dataDirError) Error() string { return string(e) }
+
+const (
+	errDataDirRequired       dataDirError = "required"
+	errDataDirNotAbsolute    dataDirError = "notAbsolute"
+	errDataDirNetworkShare   dataDirError = "networkShare"
+	errDataDirWholeDrive     dataDirError = "wholeDrive"
+	errDataDirProgramDir     dataDirError = "programDir"
+	errDataDirAlreadyDefault dataDirError = "alreadyDefault"
+	errDataDirDriveType      dataDirError = "driveType"
+)
+
 // validateDesktopDataDir accepts a directory the app can use: absolute, local
 // disk, not the program directory (the uninstaller deletes that), writable.
+// Path rejections return a dataDirError code; failures that depend on the
+// filesystem keep their wrapped error so the detail survives.
 func validateDesktopDataDir(dir string) (string, error) {
 	clean := filepath.Clean(strings.TrimSpace(dir))
 	if clean == "" || clean == "." {
-		return "", errors.New("data directory is required")
+		return "", errDataDirRequired
 	}
 	if !filepath.IsAbs(clean) {
-		return "", errors.New("data directory must be an absolute path")
+		return "", errDataDirNotAbsolute
 	}
 	if strings.HasPrefix(clean, `\\`) {
-		return "", errors.New("network shares are not supported: SQLite needs a local disk")
+		return "", errDataDirNetworkShare
 	}
 	if clean == filepath.VolumeName(clean)+string(filepath.Separator) {
-		return "", errors.New("pick a folder, not a whole drive")
+		return "", errDataDirWholeDrive
 	}
 	if program := desktopProgramDir(); program != "" {
 		if sameOrAncestor(clean, program) || sameOrAncestor(program, clean) {
-			return "", errors.New("the program directory and its parents cannot hold the data: the uninstaller deletes them")
+			return "", errDataDirProgramDir
 		}
 	}
 	if def, err := platformDefaultDataLayout(); err == nil {
 		for _, existing := range []string{def.Root, filepath.Dir(def.DBPath), def.FilesDir} {
 			if existing != "" && filepath.Clean(existing) == clean {
-				return "", errors.New("this is already the default data directory")
+				return "", errDataDirAlreadyDefault
 			}
 		}
 	}
 	if goruntime.GOOS == "windows" && !desktopDriveAllowsData(clean) {
-		return "", errors.New("data directory must be on a fixed or removable local disk")
+		return "", errDataDirDriveType
 	}
 	pref := loadDesktopPrefs()
 	if active := layoutFromPrefs(pref); active.DBPath != "" && !sameDesktopDataLayout(active, configuredDataLayout(clean)) {

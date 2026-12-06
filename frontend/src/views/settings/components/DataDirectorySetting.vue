@@ -64,7 +64,7 @@ import {
   SetDesktopDataDir,
 } from '@/wailsjs/go/main/App'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const supported = ref(false)
 const preference = ref('')
@@ -205,7 +205,11 @@ function pathNotice(text: string, paths: string | string[]) {
 
 function describeFailure(prefix: string, err: unknown): string {
   const detail = err instanceof Error ? err.message : String(err ?? '')
-  return detail ? `${prefix}: ${detail}` : prefix
+  if (!detail) return prefix
+  // Rejected folders come back as a code (e.g. "networkShare") that has a
+  // translation; anything else is a raw error detail and is shown as is.
+  const key = `settings.dataDirectory.errors.${detail}`
+  return `${prefix}: ${te(key) ? t(key) : detail}`
 }
 
 function formatBytes(bytes: number): string {
